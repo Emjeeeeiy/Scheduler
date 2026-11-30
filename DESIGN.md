@@ -214,7 +214,7 @@ Cadence is a precise, unshowy tool that does one job well: turn a list of tasks 
 The system is quiet, precise, and unshowy by deliberate choice. Its confirmed anti-reference is the gamified productivity app: no streaks, no confetti, no badges, no cheerful mascot nudging you back in. The interface stays out of the way of the work it's tracking — feedback is a background-color step, not a celebration.
 
 **Key Characteristics:**
-- Dark is the identity now, not an alternate: a first-time visitor lands on dark; light stays one toggle away, unremoved
+- Light is the identity now, not an alternate: a first-time visitor lands on light; dark stays one toggle away, unremoved
 - One accent, Coral (`#f95c4b`), and only for action, selection and now — a primary button, a chosen chip, today's badge, the now-line. Never for data, a meter, a frame or decoration; on a coral fill the label is always near-black
 - Line-based, not card-based: no section of the app sits in a bordered, filled box any more — a `.frame` has no drawn edge of its own, and a hairline divider (`.stack`, `.divided-row`) separates one region from the next. Shadow, fill, and a drawn border are reserved entirely for content that floats above the page — a modal, a dropdown — never for anything at rest — see Elevation & Depth
 - Inter carries every word in the app; Space Mono is reserved for numeral content alone — the hero figure, stat tiles, chart axes, and every calendar/time/count readout. Two faces, one clean split: never mixed inside a sentence, never a stylistic pairing

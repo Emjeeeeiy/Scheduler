@@ -1350,7 +1350,7 @@ function LiveFavicon() {
 export default function App() {
   /* Before the Firebase check and the gate on purpose: a broken link needs
      neither a project nor a session, and must not ask for a sign-in first. The
-     theme provider is still here so a first visit lands on dark like everywhere. */
+      theme provider is still here so a first visit lands on light like everywhere. */
   if (missingPath) {
     return (
       <ErrorBoundary>

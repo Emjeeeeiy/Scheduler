@@ -21,12 +21,12 @@ const THEME_KEY = 'cadence-app:theme'
 export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(() => {
     try {
-      // A first-time visitor with no stored preference lands on dark — the
-      // app's primary identity now. Anyone who has already chosen anything,
-      // including 'system' or 'light', keeps exactly that choice.
-      return localStorage.getItem(THEME_KEY) ?? 'dark'
+      // A first-time visitor with no stored preference lands on light. Anyone
+      // who has already chosen anything, including 'system' or 'dark', keeps
+      // exactly that choice.
+      return localStorage.getItem(THEME_KEY) ?? 'light'
     } catch {
-      return 'dark'
+      return 'light'
     }
   })
 
