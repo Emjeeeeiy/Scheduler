@@ -470,6 +470,9 @@ export function DayColumn({
         id: block.task.id,
         grabOffsetMin,
         title: block.task.title,
+        tagId: block.task.tagId,
+        durationMin: block.task.durationMin,
+        priority: block.task.priority,
         recurring: Boolean(block.task.recurrence),
         from: { date: dateKey, startMin: block.task.startMin },
       }),
@@ -626,6 +629,16 @@ export function DayColumn({
         // height instead of both lines fighting over ~18px. The hover title
         // attribute below still carries the time, so nothing is lost.
         const isCompact = durationMinutes < 45
+        // A break line above a block that starts exactly where another block in
+        // the same horizontal band ends — so back-to-back blocks still read as
+        // separate bars rather than one merged block.
+        const breakTop = blocks.some((other) => {
+          if (other === block) return false
+          const endsHere = Math.abs((other.top + other.height) - block.top) < 0.05
+          const overlapsX =
+            block.left < other.left + other.width && block.left + block.width > other.left
+          return endsHere && overlapsX
+        })
 
         return (
           <div key={item.id} className="block-slot">
@@ -648,6 +661,7 @@ export function DayColumn({
                 isEvent ? 'block--event' : '',
                 item.done ? 'block--done' : '',
                 block.columns > 1 ? 'block--split' : '',
+                breakTop ? 'block--break-top' : '',
                 live ? 'block--resizing' : '',
                 armed ? 'block--armed' : '',
                 isCompact ? 'block--compact' : '',

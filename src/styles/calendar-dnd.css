@@ -157,14 +157,25 @@
 }
 
 /* An event in the grid: the same material as a task block, but without the tag
-   stripe and with nothing to tick off, so it reads as a different kind of
-   thing without reaching for a second colour. */
+   stripe and with a diagonal hatch — events are fixed points on the day, not
+   planned work you can stretch, so they read as a different surface without
+   reaching for a second colour. */
 .block--event {
   border-left: none;
-  background: color-mix(in srgb, var(--tag) 22%, var(--color-surface-1));
-  border-top: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in srgb, var(--tag) 10%, var(--color-surface-1));
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--tag) 25%, transparent) 0 1px,
+    transparent 1px 8px
+  );
+  border-top: 1px solid color-mix(in srgb, var(--tag) 40%, var(--color-border));
+  border-bottom: 1px solid color-mix(in srgb, var(--tag) 40%, var(--color-border));
   cursor: pointer;
+}
+
+.block--event:hover {
+  background-color: color-mix(in srgb, var(--tag) 18%, var(--color-surface-1));
 }
 
 .day-peek {
@@ -984,5 +995,24 @@
 
   .month__lane-spacer {
     height: calc(var(--lanes, 0) * 6px);
+  }
+}
+
+@media (max-width: 640px) {
+  /* Template list on a phone: full-width rows with real touch targets, since a
+     finger can't drag a block onto it — tapping an item opens its editor. */
+  .template-item {
+    padding: 10px 12px;
+    gap: 10px;
+    font-size: var(--text-item);
+    border-width: 1px;
+  }
+
+  .template-item__title {
+    font-size: var(--text-item);
+  }
+
+  .template-item__length {
+    font-size: var(--text-nano);
   }
 }

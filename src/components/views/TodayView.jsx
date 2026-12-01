@@ -11,6 +11,7 @@ import { planDayAi } from '../../lib/aiClient.js'
 import { freeSlots } from '@cadence/shared/slots.js'
 import { dayOfSpan, eventSpanDays, isMultiDay } from '@cadence/shared/spans.js'
 import { dayStats, upcomingTasks } from '@cadence/shared/stats.js'
+import { DEFAULT_DURATION_MIN } from '@cadence/shared/normalize.js'
 import {
   durationLabel,
   formatFullDayLabel,
@@ -24,7 +25,7 @@ import { TaskRow } from '../calendar/TaskRow.jsx'
 import { PaneTabs } from '../shell/PaneTabs.jsx'
 import { SpanIcon } from '../icons.jsx'
 import { TagGlyph } from '../editors/TagGlyph.jsx'
-import { DRAG_TEMPLATE } from '../../lib/dnd.js'
+import { DRAG_TEMPLATE, DRAG_TASK, hasDrag, readDrag } from '../../lib/dnd.js'
 
 const HOUR_HEIGHT = 52
 const HEAVY_DAY_MIN = 10 * 60
@@ -51,7 +52,7 @@ function taskHappeningNow(tasks, nowMin) {
 }
 
 export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent, onCreateEvent, onOpenDayNote }) {
-  const { tasksOn, eventsOn, getTag, inbox, scheduleTask, templates } = useSchedule()
+  const { tasksOn, eventsOn, getTag, inbox, scheduleTask, templates, addTemplate, removeTemplate, tasks: allTasks } = useSchedule()
   const { settings } = useSettings()
   const { pushError, pushUndo } = useToast()
   const now = useNow()
@@ -62,6 +63,8 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
   const [pane, setPane] = useState('day')
   // null = not asked for. An empty array is a real answer: "nothing fits."
   const [plan, setPlan] = useState(null)
+  // A task dragged over the template list: the list reads as a copy target.
+  const [templateDrop, setTemplateDrop] = useState(false)
   // 'greedy' while `plan` is planDay's own mechanical packing; 'ai' once a
   // validated Gemini proposal has superseded it. Purely cosmetic — it only
   // decides whether the panel says so — acceptPlan below treats both
@@ -234,6 +237,29 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planSignal])
 
+  /* A shared undo wrapper for this page's writes, so a failed restore reports
+     the same toast every other write here uses. */
+  function offerUndo(message, restore) {
+    pushUndo(message, async () => {
+      try {
+        await restore()
+      } catch (caught) {
+        console.error('Could not undo.', caught)
+        pushError('Could not undo that. Try again.')
+      }
+    })
+  }
+
+  /* Every way the panel can go away — Close, Cancel, a successful Accept —
+     shares this rather than calling setPlan(null) directly, so a slow AI
+     response that resolves after any of them can never resurrect a panel
+     someone already dismissed (see the requestId guard in proposePlan). */
+  function closePlan() {
+    setPlan(null)
+    setPlanSource(null)
+    planRequestIdRef.current += 1
+  }
+
   async function acceptPlan() {
     const placements = plan
     setApplying(true)
@@ -264,6 +290,44 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
       pushError('Could not schedule all of those. Some may already have moved.')
     } finally {
       setApplying(false)
+    }
+  }
+
+  /* Dragging a task block onto the template list saves it as a new template —
+     the block is copied, not moved, so the original stays on the day. */
+  function onTemplateDragOver(event) {
+    if (!hasDrag(event, DRAG_TASK)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setTemplateDrop(true)
+  }
+
+  function onTemplateDragLeave() {
+    setTemplateDrop(false)
+  }
+
+  async function onTemplateDrop(event) {
+    event.preventDefault()
+    setTemplateDrop(false)
+    if (!hasDrag(event, DRAG_TASK)) return
+    const payload = readDrag(event, DRAG_TASK)
+    if (!payload?.id) return
+    // The block's tag/duration/priority ride on the drag payload (enriched in
+    // DayColumn); fall back to the full task list for blocks dragged from
+    // another day or the inbox.
+    const task = allTasks.find((t) => t.id === payload.id)
+    try {
+      const title = payload.title ?? task?.title ?? 'Untitled template'
+      const ref = await addTemplate({
+        title,
+        tagId: payload.tagId ?? task?.tagId ?? null,
+        durationMin: Number.isFinite(payload.durationMin) ? payload.durationMin : task?.durationMin ?? DEFAULT_DURATION_MIN,
+        priority: payload.priority ?? task?.priority ?? 'normal',
+      })
+      offerUndo(`Saved “${title}” as a template.`, () => removeTemplate(ref.id))
+    } catch (caught) {
+      console.error('Could not save the template.', caught)
+      pushError('Could not save the template. Try again.')
     }
   }
 
@@ -552,7 +616,13 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
         />
 
         {templates.length > 0 && (
-          <section className="template-list" aria-label="Templates">
+          <section
+            className={`template-list${templateDrop ? ' template-list--drop' : ''}`}
+            aria-label="Templates"
+            onDragOver={onTemplateDragOver}
+            onDragLeave={onTemplateDragLeave}
+            onDrop={onTemplateDrop}
+          >
             <div className="section-head">
               <h2 className="section-head__title">Templates</h2>
             </div>
