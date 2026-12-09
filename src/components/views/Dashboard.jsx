@@ -56,7 +56,9 @@ const RANGES = [
 /**
  * The Dashboard is three bands, read top to bottom, and nothing else:
  *   1. Today — the hero (one figure, one action) beside the month at a glance.
- *   2. Up next — Next up, and Overdue / Pinned when there are any.
+ *   2. Up next — Next up always, Overdue always (an empty column saying so —
+ *      on a phone, a tab to an empty list; see the queues below), Pinned when
+ *      there is any.
  *   3. Trends — planned versus completed over a range, the loop PRODUCT.md
  *      principle 3 closes.
  * Counts that used to be tiles of their own live where they belong: today's
@@ -97,13 +99,15 @@ export function Dashboard({ onFocusDay, onFocusMonth, onEdit, onCreate, onOpenDa
   // stats.js), so it has no business in a dated pinned list either.
   const pinned = tasks.filter((t) => t.pinned && !t.done && !isSeriesTemplate(t))
 
-  /* The queues as tabs, on a phone: only the ones that have something in them,
-     each with its count, so a queue you are not looking at still says what it
-     holds. One queue is no choice, so no row. If the remembered one has emptied
-     since (nothing overdue any more), it is Next up that shows. */
+  /* The queues as tabs, on a phone: Next up and Overdue always — Overdue keeps
+     its tab uncounted while empty, rather than a tab that comes and goes with
+     the pile — and Pinned when there is anything in it, each carrying its
+     count when there is one, so a queue you are not looking at still says what
+     it holds. If the remembered one has emptied since and no longer has a tab
+     (Pinned is the only one that can), it is Next up that shows. */
   const queues = [
     { id: 'next', label: 'Next up' },
-    overdue.length > 0 && { id: 'overdue', label: 'Overdue', count: overdue.length, tone: 'critical' },
+    { id: 'overdue', label: 'Overdue', count: overdue.length > 0 ? overdue.length : undefined, tone: 'critical' },
     pinned.length > 0 && { id: 'pinned', label: 'Pinned', count: pinned.length },
   ].filter(Boolean)
   const activeQueue = queues.some((q) => q.id === queue) ? queue : 'next'
@@ -210,12 +214,18 @@ export function Dashboard({ onFocusDay, onFocusMonth, onEdit, onCreate, onOpenDa
 
       {/* The queues side by side, one row of one to three columns. Next up leads
           because it is always there — a column that keeps its place is easier to
-          read than one that slides left whenever nothing is overdue. Overdue and
-          Pinned join it when they exist; `.divided-row` rules off only the
+          read than one that slides left whenever nothing is overdue. Overdue
+          keeps its place the same way: it is always rendered, an empty column
+          saying so on a desktop, so the row never reflows around it. Pinned
+          joins it when there is any; `.divided-row` rules off only the
           siblings that are actually rendered.
 
           On a phone they are tabs instead — one list at a time, not three stacked
-          below one another — and `data-pane` says which one the stylesheet shows. */}
+          below one another — and `data-pane` says which one the stylesheet shows.
+          Overdue keeps its tab there too, uncounted while empty, so both widths
+          say "nothing overdue" in the same place rather than the tab appearing
+          and vanishing with the pile; Pinned is the only queue that joins
+          either layout late. */}
       {queues.length > 1 && (
         <div className="pane-tabs-band">
           <PaneTabs label="Queues" tabs={queues} value={activeQueue} onChange={setQueue} idPrefix="dash-queue" />
@@ -238,12 +248,17 @@ export function Dashboard({ onFocusDay, onFocusMonth, onEdit, onCreate, onOpenDa
           )}
         </section>
 
-        {overdue.length > 0 && (
-          <section id="dash-queue-overdue" data-queue="overdue" aria-label="Overdue">
-            <div className="section-head">
-              <h2 className="section-head__title">
-                Overdue <span className="count-pill count-pill--critical">{overdue.length}</span>
-              </h2>
+        {/* Always rendered (see the row comment above): on a desktop the empty
+            column is the point — "nothing overdue" where the pile would be.
+            The count, the "Go to" button and the rows it points at only exist
+            when there is something to count or go to. */}
+        <section id="dash-queue-overdue" data-queue="overdue" aria-label="Overdue">
+          <div className="section-head">
+            <h2 className="section-head__title">
+              Overdue{' '}
+              {overdue.length > 0 && <span className="count-pill count-pill--critical">{overdue.length}</span>}
+            </h2>
+            {overdue.length > 0 && (
               <button
                 type="button"
                 className="ghost-button ghost-button--sm"
@@ -251,14 +266,18 @@ export function Dashboard({ onFocusDay, onFocusMonth, onEdit, onCreate, onOpenDa
               >
                 Go to {relativeDayLabel(overdue[0].date)}
               </button>
-            </div>
+            )}
+          </div>
+          {overdue.length === 0 ? (
+            <p className="empty empty--sm">Nothing overdue.</p>
+          ) : (
             <ul>
               {overdue.slice(0, OVERDUE_ROWS).map((task) => (
                 <TaskRow key={task.id} task={task} onEdit={onEdit} showDate showQuickActions />
               ))}
             </ul>
-          </section>
-        )}
+          )}
+        </section>
 
         {pinned.length > 0 && (
           <section id="dash-queue-pinned" data-queue="pinned" aria-label="Pinned">
