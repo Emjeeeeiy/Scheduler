@@ -3,8 +3,10 @@
  * holding to account here is that rearrangement, not the arithmetic behind it
  * (stats.test.js owns that):
  * - today's open / done / left are in the hero, and there are no stat tiles;
- * - the queues are one row: Next up always, Overdue and Pinned only when there
- *   is something in them, Overdue capped at three rows with the full count kept;
+ * - the queues are one row: Next up always, Overdue always (an empty column on
+ *   a desktop and an uncounted tab to an empty list on a phone), Pinned only
+ *   when there is something in it, Overdue capped at three rows with the full
+ *   count kept;
  * - the inbox count sits beside Next up and disappears when the inbox is empty;
  * - Trends is one block whose takeaway, figures and tag list follow the range;
  * - the tag breakdown folds past `maxRows` rather than growing the column.
@@ -168,8 +170,8 @@ describe('the hero', () => {
 /* On a phone the queues are a tab row over one list. Which list shows is the
  * stylesheet's job (a `data-pane` on the row, checked by eye); what is worth
  * pinning here is the row itself: which tabs there are, what they count, that
- * choosing one is remembered, and that a choice that has since emptied falls back
- * rather than showing nothing. */
+ * choosing one is remembered, and that a choice whose tab has since gone falls
+ * back rather than showing nothing. */
 describe('the queues as tabs, on a phone', () => {
   const tabs = () => screen.queryAllByRole('tab')
   const names = () => tabs().map((tab) => tab.textContent)
@@ -233,13 +235,24 @@ describe('the queues as tabs, on a phone', () => {
     expect(pane(container)).toBe('pinned')
   })
 
-  // Regression guard: the remembered queue can be one that has since emptied.
-  // Showing it would be a blank page under a row of tabs that do not include it.
-  it('shows Next up when the remembered queue is empty now', () => {
-    localStorage.setItem('cadence-app:dash-queue', JSON.stringify('overdue'))
-    state.tasks = [task('1', 'Write report', TODAY, { startMin: 780, durationMin: 60 }), task('2', 'Pinned thing', addDays(TODAY, 9), { pinned: true })]
+  // Regression guard: the remembered queue can be one that has since emptied
+  // and lost its tab (Pinned is the only one that can). Showing it would be a
+  // blank page under a row of tabs that do not include it. An emptied Overdue
+  // keeps its tab, so remembering it shows its empty list instead — said, not
+  // blank.
+  it('shows Next up when the remembered queue has emptied and lost its tab', () => {
+    localStorage.setItem('cadence-app:dash-queue', JSON.stringify('pinned'))
+    state.tasks = [task('1', 'Write report', TODAY, { startMin: 780, durationMin: 60 })]
     const { container } = renderDashboard()
     expect(pane(container)).toBe('next')
+  })
+
+  it('shows the empty Overdue list when it was the remembered queue', () => {
+    localStorage.setItem('cadence-app:dash-queue', JSON.stringify('overdue'))
+    state.tasks = [task('1', 'Write report', TODAY, { startMin: 780, durationMin: 60 })]
+    const { container } = renderDashboard()
+    expect(pane(container)).toBe('overdue')
+    expect(within(screen.getByRole('region', { name: 'Overdue' })).getByText('Nothing overdue.')).toBeTruthy()
   })
 
   it('ignores a remembered value it does not recognise', () => {
@@ -249,11 +262,24 @@ describe('the queues as tabs, on a phone', () => {
     expect(pane(container)).toBe('next')
   })
 
-  it('has no tab row at all when there is only one queue — one is no choice', () => {
+  it('keeps the Overdue tab, uncounted, while overdue is empty — and the list it shows says so', () => {
+    state.tasks = [
+      task('1', 'Write report', TODAY, { startMin: 780, durationMin: 60 }),
+      task('2', 'Pinned thing', addDays(TODAY, 9), { pinned: true }),
+    ]
+    const { container } = renderDashboard()
+    expect(names()).toEqual(['Next up', 'Overdue', 'Pinned1'])
+    expect(pane(container)).toBe('next')
+    fireEvent.click(screen.getByRole('tab', { name: /^Overdue/ }))
+    expect(pane(container)).toBe('overdue')
+    expect(within(screen.getByRole('region', { name: 'Overdue' })).getByText('Nothing overdue.')).toBeTruthy()
+  })
+
+  it('has Next up and Overdue tabs even when they are the only two queues', () => {
     state.tasks = [task('1', 'Write report', TODAY, { startMin: 780, durationMin: 60 })]
     const { container } = renderDashboard()
-    expect(tabs()).toHaveLength(0)
-    expect(container.querySelector('.pane-tabs-band')).toBeNull()
+    expect(names()).toEqual(['Next up', 'Overdue'])
+    expect(container.querySelector('.pane-tabs-band')).toBeTruthy()
   })
 })
 
@@ -276,12 +302,21 @@ describe('the queues', () => {
     expect(within(overdue).getByRole('button', { name: /^Go to / })).toBeTruthy()
   })
 
-  it('drops the Overdue and Pinned columns entirely when they are empty', () => {
+  // Overdue keeps its column with nothing in it — the empty state is said where
+  // the pile would be, on a desktop and behind its phone tab alike. Pinned is
+  // the one that joins only when it exists. (Which pane a phone draws is the
+  // stylesheet's, by `data-pane`; that the empty Overdue is selectable there is
+  // pinned by the tab tests below.)
+  it('keeps Overdue beside Next up with nothing overdue, and drops Pinned when empty', () => {
     state.tasks = [task('1', 'Write report', TODAY, { startMin: 780, durationMin: 60 })]
     const { container } = renderDashboard()
-    expect(screen.queryByRole('region', { name: 'Overdue' })).toBeNull()
+    const overdue = screen.getByRole('region', { name: 'Overdue' })
+    expect(within(overdue).getByText('Nothing overdue.')).toBeTruthy()
+    // Nothing to count and nowhere to go: no pill, no "Go to" button.
+    expect(overdue.querySelector('.count-pill')).toBeNull()
+    expect(within(overdue).queryByRole('button', { name: /^Go to / })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Pinned' })).toBeNull()
-    expect(container.querySelector('.queue-row').children).toHaveLength(1)
+    expect(container.querySelector('.queue-row').children).toHaveLength(2)
   })
 
   it('shows the inbox count beside Next up, and nothing when the inbox is empty', () => {
