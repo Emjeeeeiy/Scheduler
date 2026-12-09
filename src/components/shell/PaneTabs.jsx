@@ -11,6 +11,14 @@ import { useRef } from 'react'
     it is not in the accessibility tree there either. Look and feel are the
     Schedule switcher's (`view-tabs`), so a tab row is one thing across the app.
 
+    The one inversion is the Day page sidebar's row (`desktopVisible`, given the
+    `pane-tabs--desktop` class): there the *phone* already has the panes stacked
+    one under the other in its Inbox tab, so the row is drawn above 900px — where
+    the stacked column is the long one — and hidden below it, taking the Templates
+    pane with it. Its page stylesheet still shows one pane at a time from
+    `data-side`, so the inactive pane leaves the accessibility tree on a desktop,
+    and the forced-visible pane is the only one present on a phone.
+
     A real tablist: one tab is in the tab order and the arrow keys, Home and End
     move between them. `tabs` is `[{ id, label, count?, tone? }]`; `count` is
     drawn as the count pill (`tone: 'critical'` for what is overdue), and a tab
@@ -19,7 +27,7 @@ import { useRef } from 'react'
     points at. A row that switches something with no panes of its own to point at
     (sign-in's Log in / Sign up swaps the form itself) leaves `idPrefix` out, and
     then carries no ids and no `aria-controls` rather than dangling ones. */
-export function PaneTabs({ label, tabs, value, onChange, idPrefix }) {
+export function PaneTabs({ label, tabs, value, onChange, idPrefix, desktopVisible = false }) {
   const refs = useRef({})
 
   function onKeyDown(event, index) {
@@ -35,7 +43,11 @@ export function PaneTabs({ label, tabs, value, onChange, idPrefix }) {
   }
 
   return (
-    <div className="view-tabs pane-tabs" role="tablist" aria-label={label}>
+    <div
+      className={`view-tabs pane-tabs${desktopVisible ? ' pane-tabs--desktop' : ''}`}
+      role="tablist"
+      aria-label={label}
+    >
       {tabs.map((tab, index) => {
         const on = tab.id === value
         return (

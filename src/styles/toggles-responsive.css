@@ -94,6 +94,27 @@
     margin-top: 0;
   }
 
+  /* The sidebar tab row is the inverse of PaneTabs everywhere else: drawn on
+     a desktop, not here. A phone's Inbox tab is the inbox with the day's
+     checklist under it, as it was before the row existed — the templates
+     pane goes too (dragging a template to the grid, or a block onto the
+     list, is a mouse gesture; templates are saved from a task's editor and
+     managed in Settings instead). Today's list shows whatever desktop tab
+     was last persisted, or the Inbox tab would open on an empty column for
+     anyone who left a desktop on Templates. Equal specificity to the
+     calendar.css `data-side` rules, and this file is written after it. */
+  .day-side .pane-tabs--desktop {
+    display: none;
+  }
+
+  .day-side[data-side] .template-list {
+    display: none;
+  }
+
+  .day-side[data-side] .today-list {
+    display: flex;
+  }
+
   .day-tabs {
     margin-bottom: 6px;
   }

@@ -61,6 +61,14 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
      side): which of the two shows. Not remembered — the Day page opens on the day.
      Below the day's grid the inbox was a long scroll away; now it is one tap. */
   const [pane, setPane] = useState('day')
+  /* Desktop sidebar only (the stylesheet decides; a phone's Inbox tab always
+     shows the day's checklist and never the templates): which of the two lower
+     panes — the day's tasks, or the templates — the tab row under the inbox is
+     showing. Remembered like Grid/Agenda mode, unlike the phone pane above;
+     `revive` corrects a stale stored value once, on mount, to the checklist. */
+  const [sideTab, setSideTab] = usePersistentState('cadence-app:day-side-tab', 'today', (v) =>
+    v === 'templates' ? 'templates' : 'today',
+  )
   // null = not asked for. An empty array is a real answer: "nothing fits."
   const [plan, setPlan] = useState(null)
   // A task dragged over the template list: the list reads as a copy target.
@@ -304,6 +312,16 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
 
   function onTemplateDragLeave() {
     setTemplateDrop(false)
+  }
+
+  /* A task block being dragged over the sidebar's tab row is reaching for the
+     templates pane — the one place it can be dropped to be saved as a template.
+     Switch to it rather than showing no target at all: the pane the drop lands
+     on is hidden behind the inactive tab, which would read as "this can't be
+     dropped here" for what is a supported gesture. */
+  function onSideTabDragOver(event) {
+    if (!hasDrag(event, DRAG_TASK)) return
+    setSideTab('templates')
   }
 
   async function onTemplateDrop(event) {
@@ -605,7 +623,15 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
 
       </section>
 
-      <div id="day-pane-inbox" className="day-side">
+      {/* The inbox stays pinned at the top of the column at every width — it is
+          the capture field, "Plan my day", and the drag-back target, none of
+          which should hide behind a tab. Under it, on a desktop, the day's
+          checklist and the templates take turns in one pane space behind a tab
+          row, instead of stacking to whatever height both lists add up to; the
+          tab is the heading now, so neither pane carries its own. On a phone
+          the row and the templates pane are not drawn at all (the stylesheet),
+          and the checklist sits under the inbox in this pane as it always has. */}
+      <div id="day-pane-inbox" className="day-side" data-side={sideTab}>
         <TaskInbox
           focusKey={focusKey}
           onEdit={onEdit}
@@ -615,17 +641,60 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
           planOpen={plan !== null}
         />
 
-        {templates.length > 0 && (
-          <section
-            className={`template-list${templateDrop ? ' template-list--drop' : ''}`}
-            aria-label="Templates"
-            onDragOver={onTemplateDragOver}
-            onDragLeave={onTemplateDragLeave}
-            onDrop={onTemplateDrop}
-          >
-            <div className="section-head">
-              <h2 className="section-head__title">Templates</h2>
-            </div>
+        <div onDragOver={onSideTabDragOver}>
+          <PaneTabs
+            label="Day sidebar"
+            desktopVisible
+            idPrefix="day-side"
+            value={sideTab}
+            onChange={setSideTab}
+            tabs={[
+              {
+                id: 'today',
+                label: isToday ? "Today's tasks" : 'Tasks on this day',
+                count: dayOpen > 0 ? dayOpen : undefined,
+              },
+              { id: 'templates', label: 'Templates', count: templates.length > 0 ? templates.length : undefined },
+            ]}
+          />
+        </div>
+
+        <section
+          id="day-side-today"
+          role="tabpanel"
+          aria-labelledby="day-side-tab-today"
+          className="today-list"
+          aria-label={isToday ? "Today's tasks" : 'Tasks on this day'}
+        >
+          {dayList.length === 0 ? (
+            <p className="empty empty--sm">Nothing scheduled yet.</p>
+          ) : (
+            <ul className="today-list__list">
+              {dayList.map((task) => (
+                <TaskRow key={task.id} task={task} onEdit={onEdit} showTime showDate={false} />
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Always mounted, empty or not: an empty list is still the drop target
+            that saves a dragged block as the first template, which the old
+            `templates.length > 0` guard made impossible from this column. */}
+        <section
+          id="day-side-templates"
+          role="tabpanel"
+          aria-labelledby="day-side-tab-templates"
+          className={`template-list${templateDrop ? ' template-list--drop' : ''}`}
+          aria-label="Templates"
+          onDragOver={onTemplateDragOver}
+          onDragLeave={onTemplateDragLeave}
+          onDrop={onTemplateDrop}
+        >
+          {templates.length === 0 ? (
+            <p className="empty empty--sm">
+              No templates yet. Drag a scheduled task here to save it as one — or save one from a task’s editor.
+            </p>
+          ) : (
             <ul className="template-list__list">
               {templates.map((template) => {
                 const tag = getTag(template.tagId)
@@ -660,25 +729,6 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
                   </li>
                 )
               })}
-            </ul>
-          </section>
-        )}
-
-        <section className="today-list" aria-label={isToday ? "Today's tasks" : 'Tasks on this day'}>
-          <div className="section-head">
-            <h2 className="section-head__title">
-              {isToday ? "Today's tasks" : 'Tasks on this day'}{' '}
-              <span className="count-pill">{dayOpen}</span>
-            </h2>
-          </div>
-
-          {dayList.length === 0 ? (
-            <p className="empty empty--sm">Nothing scheduled yet.</p>
-          ) : (
-            <ul className="today-list__list">
-              {dayList.map((task) => (
-                <TaskRow key={task.id} task={task} onEdit={onEdit} showTime showDate={false} />
-              ))}
             </ul>
           )}
         </section>

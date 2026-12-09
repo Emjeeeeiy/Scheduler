@@ -998,21 +998,3 @@
   }
 }
 
-@media (max-width: 640px) {
-  /* Template list on a phone: full-width rows with real touch targets, since a
-     finger can't drag a block onto it — tapping an item opens its editor. */
-  .template-item {
-    padding: 10px 12px;
-    gap: 10px;
-    font-size: var(--text-item);
-    border-width: 1px;
-  }
-
-  .template-item__title {
-    font-size: var(--text-item);
-  }
-
-  .template-item__length {
-    font-size: var(--text-nano);
-  }
-}

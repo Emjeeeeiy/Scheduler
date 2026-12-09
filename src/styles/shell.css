@@ -955,7 +955,9 @@
    in view. Not drawn here, so not in the accessibility tree either; the 900px block
    in toggles-responsive.css draws it, and the page's own stylesheet hides the panes
    it is not pointing at. `-band` is the same row as its own band on a page built
-   from `.stack` (the Dashboard). */
+   from `.stack` (the Dashboard). The Day sidebar's row (`pane-tabs--desktop`) is
+   the inverse — drawn above 900px, hidden below it alongside its Templates pane;
+   calendar.css draws it and toggles-responsive.css hides it. */
 .pane-tabs,
 .pane-tabs-band {
   display: none;
