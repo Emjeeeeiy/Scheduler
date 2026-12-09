@@ -960,6 +960,34 @@
   position: static;
 }
 
+/* The sidebar's tab row (PaneTabs with `desktopVisible`): the one PaneTabs row
+   drawn above 900px instead of below it, because a phone already has these two
+   panes stacked under the inbox in its Inbox tab and a desktop column is the
+   long one. Equal columns at anything the 320px track allows, like the phone
+   rows — "Tasks on this day" plus its count is not a short label. The ≤900px
+   block in toggles-responsive.css hides it (and the templates pane) again. */
+.day-side .pane-tabs--desktop {
+  display: flex;
+}
+
+.day-side .pane-tabs--desktop .pane-tabs__tab {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  padding: 6px 8px;
+  font-size: var(--text-item);
+}
+
+/* One of the two lower panes at a time on a desktop (whichever `data-side`
+   names); the tab labels it, so neither pane carries a heading of its own.
+   The other stays in the document — a phone shows today's list regardless of
+   this attribute, by the equal-specificity rules in toggles-responsive.css,
+   which is written after this file on purpose. */
+.day-side[data-side='today'] .template-list,
+.day-side[data-side='templates'] .today-list {
+  display: none;
+}
+
 .inbox {
   display: flex;
   flex-direction: column;
@@ -970,13 +998,12 @@
 
 /* Checklist of the day in view, under the inbox: the same tasks the grid
    shows, as tickable rows so a busy day can be marked done without opening
-   each block. Separated from the inbox by its own hairline. */
+   each block. On a desktop it is the tab row's pane, so it needs no rule of
+   its own; on a phone the calendar-dnd block rules it off from the inbox. */
 .today-list {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-top: 1px solid var(--color-border);
-  padding-top: 16px;
 }
 
 .today-list__list {
@@ -988,15 +1015,16 @@
   padding: 0;
 }
 
-/* Saved templates, shown in the Day sidebar above today's tasks. Drag one
-   onto the time grid to start a task pre-filled with its title, tag and
-   duration at the drop point. */
+/* Saved templates, the other sidebar tab pane. Drag one onto the time grid
+   to start a task pre-filled with its title, tag and duration at the drop
+   point. Always mounted — an empty list is still the drop target that saves
+   the first template — so it keeps a floor under the empty state for a
+   cursor to land on. */
 .template-list {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-top: 1px solid var(--color-border);
-  padding-top: 16px;
+  min-height: 72px;
 }
 
 /* A task dragged onto the list: the list reads as a copy target (save as

@@ -7,6 +7,10 @@
  * - Day: one "All day" list for events and tasks; the "now" line sits under the
  *   title; the "6h planned of a 24h day" footer is gone (its heavy-day warning
  *   moved to the title's sub line); "Plan my day" lives in the Inbox it plans.
+ *   The sidebar's lower panes (the day's checklist, the templates) are tabs
+ *   under the pinned inbox on a desktop, both always in the document — the
+ *   stylesheet, not the tree, is what hides the inactive one and, on a phone,
+ *   the templates pane and the row itself.
  * - Week: a column header is the weekday, the date and a bar (the hours are in its
  *   accessible name); the how-to line shows only for an empty week.
  * - Month: a chip is a dot and a title (its time is in the tooltip), no cell prints
@@ -22,6 +26,7 @@ import { TodayView } from '../src/components/views/TodayView.jsx'
 import { WeekGrid } from '../src/components/views/WeekGrid.jsx'
 import { MonthCalendar } from '../src/components/views/MonthCalendar.jsx'
 import { TaskInbox } from '../src/components/calendar/TaskInbox.jsx'
+import { DRAG_TASK } from '../src/lib/dnd.js'
 
 const TODAY = '2026-08-24' // a Monday
 const TUESDAY = '2026-08-25'
@@ -39,7 +44,7 @@ const task = (id, title, date, extra = {}) => ({
   ...extra,
 })
 
-const state = { tasks: [], events: [], inbox: [] }
+const state = { tasks: [], events: [], inbox: [], templates: [] }
 
 /* jsdom has no layout, so `scrollTop` is a plain value we can read back. */
 const scrolled = []
@@ -75,6 +80,9 @@ vi.mock('../src/state/ScheduleContext.jsx', () => ({
     scheduleTask: vi.fn(),
     unscheduleTask: vi.fn(),
     moveEvent: vi.fn(),
+    templates: state.templates,
+    addTemplate: vi.fn(async (draft) => ({ id: 'tpl-new', ...draft })),
+    removeTemplate: vi.fn(),
   }),
 }))
 vi.mock('../src/state/SettingsContext.jsx', () => ({
@@ -100,6 +108,7 @@ beforeEach(() => {
   state.tasks = []
   state.events = []
   state.inbox = []
+  state.templates = []
   scrolled.length = 0
   localStorage.clear()
 })
@@ -196,7 +205,10 @@ describe('Day', () => {
 describe('Timeline · Inbox, on a phone', () => {
   const day = () =>
     render(<TodayView focusKey={TODAY} onEdit={noop} onCreate={noop} onEditEvent={noop} onCreateEvent={noop} />)
-  const tabs = () => screen.getAllByRole('tab')
+  // Scoped to the outer row: the sidebar now has a tab row of its own, and an
+  // unscoped query would collect both tablists (jsdom applies no stylesheet,
+  // so the desktop-only row is "visible" here exactly as the phone row is).
+  const tabs = () => within(document.querySelector('.day-tabs')).getAllByRole('tab')
   const layout = (container) => container.querySelector('.day-layout')
   const gridWrites = () => scrolled.filter((s) => s.element.classList.contains('grid-scroll'))
 
@@ -237,11 +249,14 @@ describe('Timeline · Inbox, on a phone', () => {
 
   // Regression guard: the layout draws a hairline and a gap before every sibling
   // after its first column. A tab row INSIDE it would be that first column, and
-  // the day under it would be ruled off from it.
+  // the day under it would be ruled off from it. (The sidebar's own desktop row
+  // is inside the layout on purpose — it sits within the second column, which
+  // is already ruled off, so it rules nothing off from anything.)
   it('sits above the layout, not inside it', () => {
     const { container } = day()
     expect(container.firstElementChild.matches('.pane-tabs-band')).toBe(true)
-    expect(layout(container).querySelector('.pane-tabs')).toBeNull()
+    expect(layout(container).querySelector('.day-tabs')).toBeNull()
+    expect(layout(container).querySelector('.pane-tabs:not(.pane-tabs--desktop)')).toBeNull()
     expect(layout(container).children).toHaveLength(2)
   })
 
@@ -282,6 +297,104 @@ describe('Timeline · Inbox, on a phone', () => {
     // A clock tick is not a reason to yank the grid from under a reader.
     vi.advanceTimersByTime(61_000)
     expect(gridWrites().length).toBe(settled)
+  })
+})
+
+/* The sidebar's lower panes on a desktop: the inbox pinned on top, and under
+ * it a Today's tasks · Templates tab row. Which pane shows is the stylesheet's
+ * (`data-side` on `.day-side`, checked by eye) — what is pinned here is the
+ * row, the default and its persistence, that both panes stay mounted (a phone
+ * forces today's list visible by CSS, which needs it in the document whatever
+ * tab a desktop left persisted), and that the templates pane is a drop target
+ * even while empty.
+ */
+describe('the day sidebar tabs', () => {
+  const day = () =>
+    render(<TodayView focusKey={TODAY} onEdit={noop} onCreate={noop} onEditEvent={noop} onCreateEvent={noop} />)
+  const sidebar = (container) => container.querySelector('.day-side')
+  const sideTabs = () => within(screen.getByRole('tablist', { name: 'Day sidebar' })).getAllByRole('tab')
+
+  function template(id, title) {
+    return { id, title, tagId: null, durationMin: 60, priority: 'normal' }
+  }
+
+  it("opens on the day's checklist, carrying its open count and the template count", () => {
+    state.tasks = [task('1', 'Call the bank', TODAY), task('2', 'Done one', TODAY, { done: true })]
+    state.templates = [template('t1', 'Standup'), template('t2', 'Review')]
+    const { container } = day()
+    expect(sideTabs().map((tab) => tab.textContent)).toEqual(["Today's tasks1", 'Templates2'])
+    expect(screen.getByRole('tab', { name: /^Today's tasks/ }).getAttribute('aria-selected')).toBe('true')
+    expect(sidebar(container).dataset.side).toBe('today')
+    // The heading the tab replaces is gone from both panes.
+    expect(container.querySelector('.today-list .section-head')).toBeNull()
+    expect(container.querySelector('.template-list .section-head')).toBeNull()
+  });
+
+  it('shows no count for an empty list rather than a zero, on either tab', () => {
+    day()
+    expect(sideTabs().map((tab) => tab.textContent)).toEqual(["Today's tasks", 'Templates'])
+  })
+
+  it('switches panes from the tab row, and points each tab at its pane', () => {
+    const { container } = day()
+    fireEvent.click(screen.getByRole('tab', { name: /^Templates/ }))
+    expect(sidebar(container).dataset.side).toBe('templates')
+    expect(screen.getByRole('tab', { name: /^Templates/ }).getAttribute('aria-selected')).toBe('true')
+    for (const tab of sideTabs()) {
+      expect(document.getElementById(tab.getAttribute('aria-controls'))).toBeTruthy()
+    }
+    expect(document.getElementById('day-side-today').getAttribute('role')).toBe('tabpanel')
+    expect(document.getElementById('day-side-templates').getAttribute('role')).toBe('tabpanel')
+    fireEvent.click(screen.getByRole('tab', { name: /^Today's tasks/ }))
+    expect(sidebar(container).dataset.side).toBe('today')
+  })
+
+  it('keeps both panes mounted whichever tab is showing, so a phone can force the checklist back', () => {
+    state.tasks = [task('2', 'Write report', TODAY, { startMin: 9 * 60, durationMin: 60 })]
+    const { container } = day()
+    fireEvent.click(screen.getByRole('tab', { name: /^Templates/ }))
+    expect(sidebar(container).dataset.side).toBe('templates')
+    expect(within(document.getElementById('day-side-today')).getByText('Write report')).toBeTruthy()
+  })
+
+  it('remembers the tab across visits, and corrects a stale stored value to the checklist', () => {
+    const first = day()
+    fireEvent.click(screen.getByRole('tab', { name: /^Templates/ }))
+    expect(localStorage.getItem('cadence-app:day-side-tab')).toBe('"templates"')
+    first.unmount()
+
+    localStorage.setItem('cadence-app:day-side-tab', '"bogus"')
+    const second = day()
+    expect(sidebar(second.container).dataset.side).toBe('today')
+  })
+
+  it('mounts the templates pane while empty, as a drop target for the first template', () => {
+    const { container } = day()
+    const pane = container.querySelector('.template-list')
+    expect(pane).toBeTruthy()
+    expect(within(pane).getByText(/No templates yet/)).toBeTruthy()
+    fireEvent.dragOver(pane, { dataTransfer: { types: [DRAG_TASK] } })
+    expect(pane.classList.contains('template-list--drop')).toBe(true)
+  })
+
+  // Regression: dragging a block over the tab row while the checklist tab is
+  // showing would otherwise offer no drop target at all — the templates pane
+  // is hidden behind the inactive tab.
+  it('brings the templates pane forward when a task is dragged over the tab row', () => {
+    const { container } = day()
+    expect(sidebar(container).dataset.side).toBe('today')
+    fireEvent.dragOver(screen.getByRole('tablist', { name: 'Day sidebar' }).parentElement, {
+      dataTransfer: { types: [DRAG_TASK] },
+    })
+    expect(sidebar(container).dataset.side).toBe('templates')
+  })
+
+  it('leaves the inbox above the row, always in view', () => {
+    state.inbox = [task('3', 'Idea', null)]
+    const { container } = day()
+    const side = sidebar(container)
+    expect(side.children[0].classList.contains('inbox')).toBe(true)
+    expect(within(side.children[1]).getByRole('tablist', { name: 'Day sidebar' })).toBeTruthy()
   })
 })
 
