@@ -1,24 +1,54 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { isAppPath } from '../src/lib/appPath.js'
+import { isAppPath, routeFromPath } from '../src/lib/appPath.js'
 
-describe('isAppPath', () => {
-  it('accepts the addresses the app is served at', () => {
-    assert.equal(isAppPath('/'), true)
-    assert.equal(isAppPath('/index.html'), true)
-    assert.equal(isAppPath(''), true)
+describe('routeFromPath', () => {
+  it('names the landing at the root', () => {
+    assert.equal(routeFromPath('/'), 'landing')
+    assert.equal(routeFromPath(''), 'landing')
+    assert.equal(routeFromPath('/index.html'), 'landing')
   })
 
-  it('rejects any other path, so a stale link gets the 404 page', () => {
-    for (const path of ['/foo', '/foo/', '/settings', '/index.html/x', '//', '/mcp', '/?view=focus']) {
-      assert.equal(isAppPath(path), false, path)
+  it('names the two auth pages and the app', () => {
+    assert.equal(routeFromPath('/login'), 'login')
+    assert.equal(routeFromPath('/register'), 'register')
+    assert.equal(routeFromPath('/app'), 'app')
+  })
+
+  it('forgives one trailing slash, so a copied link does not 404', () => {
+    assert.equal(routeFromPath('/login/'), 'login')
+    assert.equal(routeFromPath('/register/'), 'register')
+    assert.equal(routeFromPath('/app/'), 'app')
+    assert.equal(routeFromPath('/index.html/'), 'landing')
+  })
+
+  it('sends anything else to the 404 page, including a doubled slash', () => {
+    for (const path of ['/foo', '/foo/', '/settings', '/index.html/x', '//', '/mcp', '/login/x', '/app/today']) {
+      assert.equal(routeFromPath(path), 'not-found', path)
     }
   })
 
-  // Regression guard: the launch parameters (`/?view=focus`, `/?new=task`) are
-  // read from `location.search`, never the pathname, and App passes only the
-  // pathname here. A caller handing in a whole URL would 404 every shortcut.
+  // Regression guard: the launch parameters (`/app?view=focus`,
+  // `/app?new=task`) are read from `location.search`, never the pathname,
+  // and App passes only the pathname here. A caller handing in a whole URL
+  // would 404 every shortcut.
   it('judges the pathname alone, not a URL with a query', () => {
-    assert.equal(isAppPath('/?new=task'), false)
+    assert.equal(routeFromPath('/?new=task'), 'not-found')
+    assert.equal(routeFromPath('/app?view=focus'), 'not-found')
+  })
+
+  it('does not guess at a non-string', () => {
+    assert.equal(routeFromPath(undefined), 'not-found')
+    assert.equal(routeFromPath(null), 'not-found')
+  })
+})
+
+describe('isAppPath', () => {
+  it('is true only at the app address', () => {
+    assert.equal(isAppPath('/app'), true)
+    assert.equal(isAppPath('/app/'), true)
+    assert.equal(isAppPath('/'), false)
+    assert.equal(isAppPath('/login'), false)
+    assert.equal(isAppPath('/register'), false)
   })
 })

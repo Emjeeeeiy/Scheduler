@@ -3,7 +3,7 @@ import { useAuth } from '../../state/AuthContext.jsx'
 import { PasswordField } from './PasswordField.jsx'
 import { REMEMBER_ME_KEY, rememberMeChoice } from '../../lib/sessionHint.js'
 
-export function LoginForm({ onSwitchToRegister, onForgotPassword }) {
+export function LoginForm({ onForgotPassword }) {
   const { signInWithPassword } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -74,11 +74,14 @@ export function LoginForm({ onSwitchToRegister, onForgotPassword }) {
         {submitting ? 'Signing in…' : 'Log in'}
       </button>
 
+      {/* A real link, not a button that swaps forms: sign-up is its own
+          address (/register) now, so it should behave like one — Back,
+          middle-click and copy-link included. */}
       <p className="auth-form__switch">
         No account yet?{' '}
-        <button type="button" className="link-button" onClick={onSwitchToRegister}>
+        <a className="link-button" href="/register">
           Create one
-        </button>
+        </a>
       </p>
     </form>
   )

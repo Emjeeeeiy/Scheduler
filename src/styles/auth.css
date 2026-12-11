@@ -65,23 +65,16 @@ code {
    with no colour of its own. Nothing here is boxed or ruled: no panel carries a
    fill, and the only lines on the screen are the form controls' own.
 
-   One DOM and one layout, at every width. The screen is one centred stage over the
-   dot field that shows either the hero or the form, and `data-view` (set by SignIn)
-   says which. A phone differs from a desktop in size and nothing else: smaller type,
-   a full-width button, a form that scrolls inside the stage when the keyboard is up. */
+   The auth pages are one centred stage over the dot field, at every width:
+   a phone differs from a desktop in size and nothing else — smaller type, a
+   full-width button, a form that scrolls inside the stage when the keyboard
+   is up. (The hero that used to share this stage is the landing page's now;
+   see landing.css.) */
 .auth-shell {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
   background: var(--color-page);
-}
-
-/* The sign-in screen (the only one with a `data-view`; the 404 page shares the shell
-   and keeps growing with its content) is exactly the screen tall. Its stage never
-   grows with what is in it: the hero and the form each scroll inside it, which is
-   what lets both stay laid out all the time (see below). */
-.auth-shell[data-view] {
-  height: 100dvh;
 }
 
 /* No rule under it: the hero is a page, not a frame. The 404 page, which shares
@@ -122,6 +115,36 @@ code {
     border-color 120ms ease;
 }
 
+/* The auth pages (/login, /register) wear the same topbar with links in
+   place of the old hero/form swap button: the wordmark goes home to the
+   landing, the far-right action names the other page. An anchor needs the
+   button's layout and no underline. */
+a.auth-topbar__brand {
+  text-decoration: none;
+}
+
+a.auth-topbar__action {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* On an auth page the dot field steps back for the form it sits behind —
+   the ribbon is the hero's to sit in, not a form's labels'. */
+.auth-shell--page .dot-field {
+  opacity: 0.35;
+}
+
+/* The phone's Log in | Sign up row is two page links now, drawn with the
+   pane-tabs' own segmented look (shell.css / toggles-responsive.css). */
+a.pane-tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  color: var(--color-text-secondary);
+}
+
 /* Only where there is something to hover with: a touch screen keeps :hover on the
    last thing tapped, which left Back stuck grey after every tap. */
 @media (hover: hover) {
@@ -133,18 +156,9 @@ code {
 
 /* ------------------------------------------------------------- the stage -- */
 
-/* Everything under the topbar: one grid cell, so the hero and the form sit in the
-   same place and swapping them moves nothing, with the dot field behind both and the
-   swap's own canvas in front. The row is exactly the cell's height (`minmax(0, 1fr)`),
-   and each side scrolls inside it if it has to be taller.
-
-   Both sides are *always laid out* and the one that is not asked for is only
-   `visibility: hidden` — which still takes it out of the tab order and the
-   accessibility tree, as `display: none` would. It is not `display: none` because the
-   dot transition reads where every word and box on both sides is, at the moment of
-   the tap, and laying out a whole side from nothing at that moment was the longest
-   single stall in it (about a second on a phone's CPU). With both already laid out,
-   a tap changes only what is drawn. */
+/* Everything under the topbar: the dot field behind, the form's panel in
+   front, the row exactly the stage's height so the panel scrolls inside it
+   (a phone with the keyboard up) instead of pushing the page taller. */
 .auth-body {
   position: relative;
   flex: 1;
@@ -155,68 +169,18 @@ code {
   overflow: hidden;
 }
 
-.auth-hero,
 .auth-panel {
-  grid-area: 1 / 1;
   position: relative;
   z-index: 1;
   display: flex;
   overflow-y: auto;
 }
 
-.auth-shell[data-view='hero'] .auth-panel,
-.auth-shell[data-view='form'] .auth-hero {
-  visibility: hidden;
-}
+/* --- the headline --------------------------------------------------------- */
 
-/* While the dots are in the air neither side is seen: the canvas shows the dots, and
-   nothing but them. After the rule above, at the same weight, so it wins. */
-.auth-shell[data-morph] .auth-hero,
-.auth-shell[data-morph] .auth-panel {
-  visibility: hidden;
-}
-
-/* The field is the 404 page's own (`.dot-field`, not-found.css): the app's dot grid
-   with a ribbon of dots twisting across it that parts around the cursor. It steps
-   back behind the form — the ribbon is for the hero to sit in, not for a form's
-   labels to compete with — and answers to where the screen is headed
-   (`data-target`), so it eases at the tap and not when the dots have landed. */
-.auth-shell[data-target='form'] .dot-field {
-  opacity: 0.35;
-}
-
-/* The dots' canvas: over the whole stage, above the hero and the form, and never a
-   target. The swap draws on it (SignIn, dotMorphRun.js); the rest of the time it is
-   empty. */
-.auth-morph {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 2;
-  pointer-events: none;
-}
-
-/* --- the hero ------------------------------------------------------------- */
-
-.auth-hero {
-  padding: 48px 28px;
-  color: var(--color-text-primary);
-}
-
-/* `margin: auto` and not `align-items: center` on the container: it centres while
-   there is room and, when there is not (a phone on its side), lets the hero start at
-   the top and scroll, where centring would cut off its first lines. */
-.auth-hero__content {
-  position: relative;
-  max-width: 760px;
-  margin: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
+/* The landing hero's type, carried over from the sign-in screen it used to
+   share a stage with: the headline, its lead, and the two drawn o's. The
+   hero's layout itself (centred column, dot field, actions) is landing.css's. */
 .auth-hero__title {
   font-size: clamp(44px, 5.4vw, 76px);
   font-weight: 650;
@@ -302,8 +266,8 @@ code {
 }
 
 /* Reminders that are still arriving on this device, and the way to stop them. Kept
-   out of the form's panel so it is on the screen you land on after signing out
-   whichever of the hero and the form is showing. */
+   out of the form's panel so it is on the login page you land on after
+   signing out, whichever of its forms is showing. */
 .auth-notice {
   flex: none;
   position: relative;
@@ -321,18 +285,13 @@ code {
   }
 }
 
-/* A phone. The same screen, sized for a thumb: the headline steps down so "Plan your
-   rhythm." stays on one line at 390px, Get started spans the width at a thumb's
-   height (as the Dashboard's action does), the topbar button is a 40px target, and
-   the form gives up a little of its padding. */
+/* A phone. The same screen, sized for a thumb: the landing headline steps
+   down so "Plan your rhythm." stays on one line at 390px (landing.css), the
+   topbar button is a 40px target, and the form gives up a little padding. */
 @media (max-width: 640px) {
   .auth-topbar__action {
     min-height: 40px;
     padding: 8px 16px;
-  }
-
-  .auth-hero {
-    padding: 32px 20px;
   }
 
   .auth-hero__title {
@@ -343,50 +302,8 @@ code {
     margin: 16px 0 26px;
   }
 
-  .auth-hero__cta {
-    width: 100%;
-    max-width: 320px;
-    min-height: 48px;
-  }
-
   .auth-panel {
     padding: 24px 20px 40px;
-  }
-}
-
-/* Motion is opt-in. The hero rises a few pixels as the page first loads — and not
-   again once anyone has asked for the swap (`data-touched`), because the dots are
-   the entrance from then on, and a rise running under them would put the content
-   somewhere else when they are read. The swap itself: while the dots are landing
-   (`data-settling`) the side they are landing on comes up beneath them as they fade
-   (opacity only), and the field eases behind the form. Under `reduce` none of it
-   exists: everything is simply there, and the swap is made at once. */
-@media (prefers-reduced-motion: no-preference) {
-  .auth-shell:not([data-touched]) .auth-hero__content {
-    animation: auth-rise 300ms cubic-bezier(0.25, 1, 0.5, 1) both;
-  }
-
-  .auth-shell[data-morph='to-form'][data-settling] .auth-panel,
-  .auth-shell[data-morph='to-hero'][data-settling] .auth-hero {
-    visibility: visible;
-    animation: auth-materialise 220ms ease-out both;
-  }
-
-  .auth-body .dot-field {
-    transition: opacity 240ms ease;
-  }
-
-  @keyframes auth-rise {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-  }
-
-  @keyframes auth-materialise {
-    from {
-      opacity: 0;
-    }
   }
 }
 
@@ -416,8 +333,8 @@ code {
   background: var(--color-surface-2);
 }
 
-/* Log in | Sign up as a switch at the top of the form, on a phone (PaneTabs, in
-   SignIn). The link that did this at the very foot of the form — under every field,
+/* Log in | Sign up as a row at the top of the form, on a phone (in
+   AuthPage). The link that did this at the very foot of the form — under every field,
    and under the keyboard once one is focused — is not drawn while the switch is; the
    password-reset screen has no switch, so its own link stays. */
 @media (max-width: 900px) {

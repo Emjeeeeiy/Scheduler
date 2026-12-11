@@ -233,6 +233,15 @@ export function ArrowUpIcon(props) {
   )
 }
 
+/** Down, for the landing hero's scroll cue — ArrowUp's mirror. */
+export function ArrowDownIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M12 5v14M5.5 12.5 12 19l6.5-6.5" />
+    </Icon>
+  )
+}
+
 /** Reveal a masked password field. */
 export function EyeIcon(props) {
   return (

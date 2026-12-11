@@ -103,7 +103,15 @@ vi.mock('../src/components/views/SettingsView.jsx', () => ({
 vi.mock('../src/components/shell/NotificationBell.jsx', () => ({ NotificationBell: () => null }))
 vi.mock('../src/components/shell/AccountMenu.jsx', () => ({ AccountMenu: () => null }))
 
-import App from '../src/App.jsx'
+/* App reads its route from the pathname once, at import — and the app's
+   address is /app now, not /. Set the URL first, then import dynamically,
+   or the frozen route for the whole file would be the landing page. */
+let App
+async function loadApp() {
+  window.history.replaceState({}, '', '/app')
+  App ??= (await import('../src/App.jsx')).default
+  return App
+}
 
 const SIGNED_IN_KEY = 'cadence-app:signed_in'
 const LAST_VIEW_KEY = 'cadence-app:view'
@@ -120,9 +128,10 @@ function activePage() {
   return screen.getByRole('button', { current: 'page' }).textContent
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear()
   landingView.current = 'dashboard'
+  await loadApp()
 })
 
 describe('which page the app opens on', () => {

@@ -33,7 +33,9 @@ import { NoteEditor } from '../../src/components/journal/NoteEditor.jsx'
 import { ShortcutsHelp } from '../../src/components/journal/ShortcutsHelp.jsx'
 import { ViewSkeleton } from '../../src/components/shell/ViewSkeleton.jsx'
 import { normalizeNote } from '@cadence/shared/journal.js'
-import { SignIn } from '../../src/components/auth/SignIn.jsx'
+import { LoginPage } from '../../src/components/auth/LoginPage.jsx'
+import { RegisterPage } from '../../src/components/auth/RegisterPage.jsx'
+import { Landing } from '../../src/components/landing/Landing.jsx'
 import { LoginForm } from '../../src/components/auth/LoginForm.jsx'
 import { RegisterForm } from '../../src/components/auth/RegisterForm.jsx'
 import { LegalModal } from '../../src/components/auth/LegalModal.jsx'
@@ -89,9 +91,11 @@ const taskWithChecklist = {
 const cases = [
   ['SetupNotice', <SetupNotice missing={['VITE_FIREBASE_API_KEY']} />],
   ['NotFound', <NotFound path="/nowhere" />],
-  ['SignIn', <SignIn />],
-  ['LoginForm', <LoginForm onSwitchToRegister={noop} />],
-  ['RegisterForm', <RegisterForm onSwitchToLogin={noop} />],
+  ['Landing', <Landing />],
+  ['LoginPage', <LoginPage />],
+  ['RegisterPage', <RegisterPage />],
+  ['LoginForm', <LoginForm onForgotPassword={noop} />],
+  ['RegisterForm', <RegisterForm onOpenLegal={noop} />],
   ['LegalModal (terms)', <LegalModal kind="terms" onClose={noop} onNavigate={noop} />],
   ['Dashboard', <Dashboard onFocusDay={noop} onEdit={noop} onCreate={noop} />],
   ['TodayView', <TodayView focusKey={KEY} onEdit={noop} onCreate={noop} />],
@@ -219,18 +223,20 @@ const notFound = render(<NotFound path="/nowhere" />)
 expect('404 page names the missing address and links home', notFound.includes('/nowhere') && notFound.includes('href="/"'))
 expect('404 page carries its dot field, hidden from assistive tech', notFound.includes('class="dot-field"') && notFound.includes('aria-hidden="true"'))
 
-const signIn = render(<SignIn />)
-expect('Sign-in screen keeps the Google button', signIn.includes('Sign in with Google'))
-expect('Sign-in screen defaults to the login form', signIn.includes('Forgot password?'))
-expect('Sign-in is by email, not a public username lookup', signIn.includes('autoComplete="email"') || signIn.includes('autocomplete="email"'))
-expect('Sign-in no longer offers username login', !signIn.includes('Username or email'))
-expect('Sign-in opens on the hero, with its one action', signIn.includes('data-view="hero"') && signIn.includes('Get started'))
-expect('Sign-in topbar offers Log in at the far right', signIn.includes('auth-topbar__action'))
-expect('Sign-in no longer draws the calendar or week previews', !signIn.includes('auth-cal') && !signIn.includes('auth-week'))
-const register = render(<RegisterForm onSwitchToLogin={noop} />)
+const landing = render(<Landing />)
+expect('Landing opens on the hero, with its one action pointing at /register', landing.includes('Plan') && landing.includes('href="/register"') && landing.includes('Get started'))
+expect('Landing topbar offers Log in at the far right', landing.includes('landing-topbar__action') && landing.includes('href="/login"'))
+expect('Landing carries Features, How to use, and the contact form in its footer', landing.includes('id="features"') && landing.includes('id="how"') && landing.includes('id="contact"') && landing.includes('Send message'))
+expect('Landing no longer draws the calendar or week previews', !landing.includes('auth-cal') && !landing.includes('auth-week'))
+const loginPage = render(<LoginPage />)
+expect('Login page keeps the Google button', loginPage.includes('Sign in with Google'))
+expect('Login page is the login form, with password recovery', loginPage.includes('Forgot password?'))
+expect('Login is by email, not a public username lookup', loginPage.includes('autoComplete="email"') || loginPage.includes('autocomplete="email"'))
+expect('Login page no longer offers username login', !loginPage.includes('Username or email'))
+const register = render(<RegisterForm onOpenLegal={noop} />)
 expect('Register form asks for a confirm-password field', register.includes('Confirm password'))
 expect('Register form asks for an email (Firebase Auth requires one)', register.includes('type="email"'))
-expect('The agreement checkbox belongs to the register form, not the login form', !signIn.includes('register-terms') && register.includes('register-terms'))
+expect('The agreement checkbox belongs to the register form, not the login form', !loginPage.includes('register-terms') && register.includes('register-terms'))
 const legal = render(<LegalModal kind="terms" onClose={noop} onNavigate={noop} />)
 /* React puts a comment between the two text nodes of "Read the {title}",
    the same way the Journal note rows do. */
