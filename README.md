@@ -13,6 +13,9 @@ editing, editable paper, tables, images and drawing boxes (see
 General, Appearance, Account, Tags, Notifications, Keyboard and Your data —
 reached from the sidebar, the account menu on a phone, or the command palette.
 
+Visitors who are signed out see a public **landing page** at `/` (the hero,
+Features, How to use, and a footer with a contact/feedback form); `/login` and
+`/register` are separate auth pages, and the signed-in app lives at `/app`.
 Built with React 19 + Vite, data in Firebase Firestore. Sign in with Google, or
 with an email address and password.
 
@@ -356,10 +359,9 @@ src/
     useNow.js            live clock for the now-line
     backStack.js         the phone's Back button — layers that each own one history entry
     useBackLayer.js      how a dialog, popover, note or screen joins that stack
-    appPath.js           which addresses are the app (`/`); anything else is the 404 page
-    dotField.js          the 404 page's dot grid and ribbon — pure geometry, no canvas
-    dotMorph.js          the sign-in screen's dot transition — pure motion maths, no canvas
-    dotMorphRun.js       reads a screen's words and boxes into dots, and draws them flying
+    appPath.js           which surface an address names — `/` landing, `/login`,
+                         `/register`, `/app`; anything else is the 404 page
+    dotField.js          the dot grid and ribbon — pure geometry, no canvas
     usePersistentState.js
     useModalA11y.js       shared focus-trap/restore/Escape contract for every dialog
     journalPaper.js      paper patterns, presets and the CSS they become
@@ -376,7 +378,11 @@ src/
     DayNotesContext.jsx  which days have a Journal note — the calendars' marks and buttons
   components/
     icons.jsx            the one drawn icon set — shared by every group below
-    auth/                SignIn, LoginForm, RegisterForm, PasswordField
+    auth/                AuthPage (the /login + /register shell), LoginPage,
+                         RegisterPage, LoginForm, RegisterForm, PasswordField
+    landing/             the public page at `/`: LandingHero (the old sign-in
+                         hero), LandingPreview (the token-drawn mock), ContactForm
+                         and LandingFooter
     views/               the screens: Dashboard, TodayView, WeekGrid, MonthCalendar,
                          ReviewView, FocusMode, JournalView, SettingsView
     settings/            what Settings is made of: one component per category
@@ -388,8 +394,8 @@ src/
     stats/               Dashboard's data display — StatTile, BarChart, TagBars
     shell/               chrome that belongs to no one view — NotificationBell,
                          SetupNotice, ToastStack, ErrorBoundary, NotFound (the 404
-                         page) and its DotField canvas backdrop (also the sign-in
-                         hero's), CreateSheet (the
+                         page) and its DotField canvas backdrop (also the landing
+                         hero's and the auth pages'), CreateSheet (the
                          phone's centre +), PaneTabs (a phone's tab row over a
                          page's panes) and DockedLayer (a bottom sheet on <body>)
     journal/             the Journal: NoteList, NoteSurface (the open note),
@@ -399,7 +405,8 @@ src/
     tokens.css           design tokens, both themes
     shell.css             app shell, notifications, controls, profile, date nav,
                          frames & common bits, toasts
-    auth.css              setup notice + the sign-in screen
+    auth.css              setup notice + the /login and /register pages
+    landing.css           the landing page at `/` (after auth.css: builds on it)
     dashboard.css          Dashboard + its charts
     focus.css              Focus mode (the pomodoro timer view)
     journal.css            the Journal — loaded with its chunk, not the main bundle
@@ -429,12 +436,20 @@ static files before rewrites — an existing asset is served, not rewritten.
 
 The catch-all rewrite is also why there is a **404 page inside the app**: every
 path without a dot is served `index.html`, so `App.jsx` checks the pathname
-(`src/lib/appPath.js` — only `/` and `/index.html` are the app) and shows the
-`NotFound` page for anything else, before Firebase or the sign-in gate. It is a
+(`src/lib/appPath.js` — `routeFromPath`: `/` and `/index.html` are the landing,
+`/login` and `/register` the auth pages, `/app` the signed-in shell) and shows
+the `NotFound` page for anything else, before Firebase or either gate. It is a
 *soft* 404 — the response is still HTTP 200, since the rewrite is what served
 it — and a path containing a dot (`/x.php`) never reaches the app at all and
-gets Vercel's own plain 404. A true 404 status would need a second Vite entry
-and a narrower rewrite; not done, because nothing here is indexed by search.
+gets Vercel's own plain 404. A true 404 status (or per-route meta for search
+engines, which today all share the one `index.html` description) would need a
+second Vite entry and a narrower rewrite; not done yet — the landing is
+shareable by URL, just not yet indexable per page. There is still no router
+library: the surface is chosen once at load from the pathname, navigation
+between the four addresses is plain links, and everything inside `/app` is
+still remembered state. Links minted before the move (`/?view=…`, the old PWA
+shortcuts) forward into `/app` with their query intact; the manifest's
+`start_url` and shortcuts now point at `/app` directly.
 
 Two steps are **not** in the config, and sign-in fails without either:
 
@@ -446,6 +461,14 @@ Two steps are **not** in the config, and sign-in fails without either:
    Authorized domains. Google sign-in refuses to run on a domain that is not
    listed, and that includes every `*.vercel.app` preview URL you intend to sign
    in on.
+
+3. **(Contact form only) Restrict the Web3Forms key to your domain.** The
+   footer form posts straight to Web3Forms with a public-by-design access
+   key baked into `ContactForm.jsx` (override: `VITE_WEB3FORMS_ACCESS_KEY`).
+   In the Web3Forms dashboard, limit that key to the production domain —
+   that restriction, plus Web3Forms' bot checks, is the form's abuse surface
+   now that there is no `/api` route in the path. If Web3Forms is down or
+   refuses the key, the form offers the direct address instead.
 
 Firestore rules are not deployed from here either — see step 6 of Setup.
 
@@ -472,6 +495,14 @@ What the app relies on, and where it's enforced:
   `api/_lib/rateLimit.js` (Upstash; per-IP for the two session-less push calls),
   then input size caps (`api/_lib/aiInput.js`) before anything reaches Gemini.
   What Gemini says about its own errors is logged, never shown.
+- **The contact form posts straight to Web3Forms** — a landing visitor has no
+  account, so there is no session to verify and no `/api` route in the path.
+  The access key is public by design (it ships in the page) and is held by its
+  domain restriction in the Web3Forms dashboard, set there; the form adds a
+  honeypot field that silently accepts bots and sends nothing, caps its inputs
+  in the markup, and on any failure offers the direct address. What leaves the
+  device is the visitor's own name/email/message, to Web3Forms, for delivery
+  to the owner — see the Privacy Policy's Contact section.
 - **The MCP endpoint is a second boundary, and it does not use `firestore.rules`.**
   `/mcp` (optional; see [README-mcp.md](README-mcp.md)) reads and writes through the
   Admin SDK, which bypasses the rules entirely. It is held shut instead by a

@@ -10,7 +10,7 @@ function clipPath(path) {
   return chars.length > MAX_PATH_CHARS ? `${chars.slice(0, MAX_PATH_CHARS).join('')}…` : path
 }
 
-/** What a visitor sees at an address the app does not have (see `isAppPath`).
+/** What a visitor sees at an address the app does not have (see `routeFromPath`).
     It is the sign-in screen's own frame — the same topbar and rule, no boxes —
     with the dot field behind a centred message and the app's one primary action.
     It needs no session and no Firebase, which is why App renders it before

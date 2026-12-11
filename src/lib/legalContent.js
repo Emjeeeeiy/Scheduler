@@ -9,10 +9,12 @@
 
    Not legal advice: have the wording reviewed before publishing. */
 
-export const TERMS_VERSION = '2026-11-23'
-export const LAST_UPDATED = '23 November 2026'
+export const TERMS_VERSION = '2026-12-11'
+export const LAST_UPDATED = '11 December 2026'
 
-export const CONTACT_LINE = 'Questions about these documents: mangamj471@gmail.com.'
+export const CONTACT_EMAIL = 'mangamj471@gmail.com'
+
+export const CONTACT_LINE = `Questions about these documents: ${CONTACT_EMAIL}.`
 
 export const TERMS_SECTIONS = [
   {
@@ -118,6 +120,13 @@ export const PRIVACY_SECTIONS = [
     paragraphs: [
       'Settings → Your data lets you export a JSON backup and one-way CSV or calendar exports. The Trash holds deleted tasks, events and notes until you empty it. Settings → Account lets you delete your account, which removes your Auth account and the data under your account.',
       'You can turn off push notifications, the daily digest and the optional AI features, clear this browser\'s site data, or stop using the service entirely.',
+    ],
+  },
+  {
+    id: 'contact',
+    heading: 'Contact and feedback messages',
+    paragraphs: [
+      'The landing page footer has a contact form for questions, feedback, and bug reports. What you type there — your name if you give one, your email address, and your message — is sent to Web3Forms, which delivers it to the published contact address with your address as the sender so it can be answered. It is used only to respond to that message. Messages may be kept in the mailbox they are delivered to.',
     ],
   },
   {

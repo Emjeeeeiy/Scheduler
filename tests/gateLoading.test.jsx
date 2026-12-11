@@ -1,12 +1,14 @@
-/* Gate's loading state splits on the session hint: a visit that started with
- * a live session gets the skeleton while Firebase restores it, while a visit
- * with no hint (first run, signed out) goes straight to the sign-in form —
- * no loader flashes on the sign-in path. Rendered through the real App so
- * the composition itself is what's proven, with Firebase and auth mocked.
+/* The /app gate's loading state splits on the session hint: a visit that
+ * started with a live session gets the skeleton while Firebase restores it,
+ * while a visit with no hint (first run, signed out) waits blank — no
+ * loader flashes on the way to /login, and no form is rendered here any
+ * more now that sign-in is its own address. Rendered through the real App
+ * at /app so the composition itself is what's proven, with Firebase and
+ * auth mocked. (App freezes its route at import, so the URL is set first
+ * and the module imported dynamically — see backNavigation.test.jsx.)
  */
-import { render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import App from '../src/App.jsx'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../src/firebase.js', () => ({
   firebaseReady: true,
@@ -33,16 +35,20 @@ vi.mock('../src/state/AuthContext.jsx', () => ({
   useAuth: () => mockAuthState,
 }))
 
-beforeEach(() => {
+let App
+beforeEach(async () => {
   localStorage.clear()
   mockAuthState = { user: null, loading: true, error: null, clearError: vi.fn() }
+  window.history.replaceState({}, '', '/app')
+  App ??= (await import('../src/App.jsx')).default
 })
+afterEach(cleanup)
 
 describe('Gate loading', () => {
-  it('goes straight to sign-in with no session hint', () => {
+  it('waits blank with no session hint — no loader, no sign-in form', () => {
     render(<App />)
-    expect(screen.getByRole('heading', { name: /log in/i })).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('heading', { name: /log in/i })).toBeNull()
   })
 
   it('shows the skeleton while restoring a returning session', () => {

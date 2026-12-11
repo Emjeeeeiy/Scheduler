@@ -98,7 +98,10 @@ export function clip(text, max) {
 /** Where a notification click opens. Only a same-origin path: the service
     worker passes this straight to `clients.openWindow`. */
 function safeUrl(url) {
-  return typeof url === 'string' && url.length <= 200 && /^\/(?![/\\])/.test(url) ? url : '/'
+  if (typeof url !== 'string' || url.length > 200 || !/^\/(?![/\\])/.test(url)) return '/app'
+  // Reminders queued before the app moved off `/` carry that address; it is
+  // the landing now, so rewrite it rather than bounce through it.
+  return url === '/' ? '/app' : url
 }
 
 /** One reminder from the client, or null when it isn't usable. Dropping a bad

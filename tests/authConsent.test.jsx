@@ -1,14 +1,12 @@
-/* The agreement belongs to registration alone, and sits at the foot of that
- * form under the two password fields. What is worth pinning here:
+/* The agreement belongs to registration alone, and sits at the foot of
+ * that form under the two password fields. What is worth pinning here:
  *
- * - an unticked box blocks account creation, including a submit by Enter from
- *   inside a field, and reports why;
+ * - an unticked box blocks account creation, including a submit by Enter
+ *   from inside a field, and reports why;
  * - the accepted version is passed down with the registration;
  * - Google sign-in and password login keep working with no checkbox at all;
- * - the two documents open as real dialogs without also dismissing the form.
- *
- * The dot swap is stubbed to "cannot run" so the form appears at once; focus
- * and Escape behaviour are the hook's own, and are tested for real here.
+ * - the two documents open as real dialogs without also dismissing the
+ *   form behind them, now that each form is its own page.
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -34,6 +32,7 @@ vi.mock('../src/lib/usePushNotifications.js', () => ({
 }))
 vi.mock('../src/state/AuthContext.jsx', () => ({
   useAuth: () => ({
+    user: null,
     signIn: auth.signIn,
     signInWithPassword: auth.signInWithPassword,
     register: auth.register,
@@ -46,10 +45,9 @@ vi.mock('../src/state/AuthContext.jsx', () => ({
 vi.mock('../src/components/shell/DotField.jsx', () => ({
   DotField: () => <canvas className="dot-field" aria-hidden="true" />,
 }))
-const dots = vi.hoisted(() => ({ start: vi.fn(() => null), cancel: vi.fn() }))
-vi.mock('../src/lib/dotMorphRun.js', () => ({ startDotMorph: (options) => dots.start(options) }))
 
-import { SignIn } from '../src/components/auth/SignIn.jsx'
+import { LoginPage } from '../src/components/auth/LoginPage.jsx'
+import { RegisterPage } from '../src/components/auth/RegisterPage.jsx'
 import { TERMS_VERSION } from '../src/lib/legalContent.js'
 
 beforeEach(() => {
@@ -59,23 +57,8 @@ beforeEach(() => {
   auth.reportError.mockReset()
   auth.clearError.mockReset()
   auth.error = null
-  dots.start.mockReset()
-  dots.start.mockImplementation(() => null)
-  dots.cancel.mockReset()
 })
-afterEach(() => {
-  cleanup()
-  delete window.matchMedia
-})
-
-async function openRegister() {
-  const view = render(<SignIn />)
-  fireEvent.click(screen.getByRole('button', { name: 'Get started' }))
-  await waitFor(() =>
-    expect(view.container.querySelector('.auth-shell').getAttribute('data-view')).toBe('form'),
-  )
-  return view.container
-}
+afterEach(cleanup)
 
 function fillRegisterForm(container) {
   fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Ada' } })
@@ -86,8 +69,8 @@ function fillRegisterForm(container) {
 }
 
 describe('the registration agreement', () => {
-  it('sits under the password fields and blocks registration while unticked', async () => {
-    const container = await openRegister()
+  it('sits under the password fields and blocks registration while unticked', () => {
+    const { container } = render(<RegisterPage />)
     const box = screen.getByRole('checkbox', { name: /i agree to the terms of service/i })
     const inputs = [...container.querySelectorAll('.auth-form input')]
     expect(inputs[inputs.length - 1]).toBe(box)
@@ -102,8 +85,8 @@ describe('the registration agreement', () => {
     expect(auth.register).not.toHaveBeenCalled()
   })
 
-  it('passes the accepted version through when the box is ticked', async () => {
-    const container = await openRegister()
+  it('passes the accepted version through when the box is ticked', () => {
+    const { container } = render(<RegisterPage />)
     fireEvent.click(screen.getByRole('checkbox', { name: /i agree to the terms of service/i }))
     fireEvent.submit(fillRegisterForm(container))
     expect(auth.register).toHaveBeenCalledWith(
@@ -112,16 +95,17 @@ describe('the registration agreement', () => {
   })
 
   it('leaves Google sign-in and password login with no agreement fields', async () => {
-    const container = await openRegister()
+    const { container, unmount } = render(<RegisterPage />)
     fireEvent.click(screen.getByRole('button', { name: /sign in with google/i }))
     expect(auth.signIn).toHaveBeenCalledTimes(1)
     expect(auth.signIn.mock.calls[0][0]).not.toHaveProperty('termsAccepted')
+    unmount()
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Log in' }))
+    render(<LoginPage />)
     expect(container.querySelector('.auth-consent')).toBeNull()
     fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'ada@example.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
-    fireEvent.submit(container.querySelector('.auth-form'))
+    fireEvent.submit(document.querySelector('.auth-form'))
     expect(auth.signInWithPassword).toHaveBeenCalledWith({
       email: 'ada@example.com',
       password: 'password123',
@@ -130,7 +114,7 @@ describe('the registration agreement', () => {
   })
 
   it('opens the right document from each link and closes only the dialog on Escape', async () => {
-    const container = await openRegister()
+    render(<RegisterPage />)
     const before = document.activeElement
     const link = screen.getByRole('button', { name: 'Terms of Service' })
     fireEvent.click(link)
@@ -141,13 +125,14 @@ describe('the registration agreement', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(container.querySelector('.auth-shell').getAttribute('data-view')).toBe('form')
+    // The page behind the dialog is still the register form, focus restored.
+    expect(screen.getByRole('heading', { name: 'Sign up' })).toBeTruthy()
     expect(document.activeElement).toBe(before)
     expect(link).toBeTruthy()
   })
 
   it('reaches the Privacy Policy from the form foot and cross-links the two documents', async () => {
-    await openRegister()
+    render(<RegisterPage />)
     const links = screen.getAllByRole('button', { name: 'Privacy Policy' })
     fireEvent.click(links[links.length - 1])
 

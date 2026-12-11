@@ -53,6 +53,10 @@ export function DotField() {
     let width = 0
     let height = 0
     let ratio = 1
+    /* The landing hero's field is one band of a scrolling page, so off-screen
+       it should not be animating at all — the 404 and auth pages are a single
+       screen, where this is always true and the observer never fires. */
+    let inView = true
     let dotColour = ''
     let ribbonColour = 'currentcolor'
     let frame = 0
@@ -152,7 +156,7 @@ export function DotField() {
     }
 
     function start() {
-      if (frame || document.hidden || !width) return
+      if (frame || document.hidden || !width || !inView) return
       last = 0
       frame = requestAnimationFrame(tick)
     }
@@ -215,6 +219,19 @@ export function DotField() {
     readColours()
     resize()
 
+    const viewWatch =
+      typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver(
+            (entries) => {
+              inView = entries[0]?.isIntersecting ?? true
+              if (!inView) stop()
+              else if (!reduced) start()
+            },
+            { threshold: 0 },
+          )
+        : null
+    viewWatch?.observe(canvas)
+
     const themeWatch = new MutationObserver(recolour)
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     const scheme = window.matchMedia?.('(prefers-color-scheme: dark)')
@@ -237,6 +254,7 @@ export function DotField() {
 
     return () => {
       stop()
+      viewWatch?.disconnect()
       themeWatch.disconnect()
       scheme?.removeEventListener?.('change', recolour)
       sizeWatch?.disconnect()

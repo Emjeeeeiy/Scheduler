@@ -6,7 +6,7 @@ import { DISPLAY_NAME_MAX } from '../../firebase.js'
 
 const PASSWORD_MIN = 8
 
-export function RegisterForm({ onOpenLegal, onSwitchToLogin }) {
+export function RegisterForm({ onOpenLegal }) {
   const { register, reportError, clearError } = useAuth()
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -126,11 +126,13 @@ export function RegisterForm({ onOpenLegal, onSwitchToLogin }) {
         {submitting ? 'Creating account…' : 'Create account'}
       </button>
 
+      {/* A real link to /login, for the same reason the login form's
+          "Create one" is one: the two forms are two addresses now. */}
       <p className="auth-form__switch">
         Already have an account?{' '}
-        <button type="button" className="link-button" onClick={onSwitchToLogin}>
+        <a className="link-button" href="/login">
           Log in
-        </button>
+        </a>
       </p>
     </form>
   )

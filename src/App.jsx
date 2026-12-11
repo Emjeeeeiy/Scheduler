@@ -7,7 +7,7 @@ import { SettingsProvider, useSettings } from './state/SettingsContext.jsx'
 import { ThemeProvider } from './state/ThemeContext.jsx'
 import { DayNotesProvider } from './state/DayNotesContext.jsx'
 import { usePersistentState } from './lib/usePersistentState.js'
-import { isAppPath } from './lib/appPath.js'
+import { ROUTES, routeFromPath } from './lib/appPath.js'
 import { BACK_RANK, useBackLayer } from './lib/useBackLayer.js'
 import { useLiveFavicon } from './lib/liveFavicon.js'
 import { useReminderSync } from './lib/useReminderSync.js'
@@ -28,7 +28,9 @@ import { parseTaskAi } from './lib/aiClient.js'
 import { SetupNotice } from './components/shell/SetupNotice.jsx'
 import { NotFound } from './components/shell/NotFound.jsx'
 import { VerifyEmailBanner } from './components/shell/VerifyEmailBanner.jsx'
-import { SignIn } from './components/auth/SignIn.jsx'
+import { LoginPage } from './components/auth/LoginPage.jsx'
+import { RegisterPage } from './components/auth/RegisterPage.jsx'
+import { Landing } from './components/landing/Landing.jsx'
 import { Dashboard } from './components/views/Dashboard.jsx'
 import { TodayView } from './components/views/TodayView.jsx'
 import { TodoModal } from './components/calendar/TodoModal.jsx'
@@ -82,6 +84,7 @@ import {
    not alphabetical or by import convenience. */
 import './styles/shell.css'
 import './styles/auth.css'
+import './styles/landing.css'
 import './styles/dashboard.css'
 import './styles/focus.css'
 import './styles/calendar.css'
@@ -146,20 +149,38 @@ const SEARCH_LIMIT = 6
     cap only stops a pathological loop (Day ⇄ Month, over and over) growing it. */
 const TRAIL_LIMIT = 20
 
-/* How the app was launched, read once at import.
+/* Which surface this address names, read once at import like `launch`
+ * below. There is still no router — `/` is the landing, `/login` and
+ * `/register` the auth pages, `/app` the signed-in shell, and anything
+ * else the 404 — but Vercel rewrites every unknown path to index.html
+ * (vercel.json), so without this check a mistyped or stale link would
+ * silently open the landing and never say it was wrong. Only the pathname
+ * is judged: `?view=` and `?new=` are launch parameters, not addresses. */
+const currentRoute =
+  typeof window !== 'undefined' ? routeFromPath(window.location.pathname) : ROUTES.LANDING
+const missingPath =
+  currentRoute === ROUTES.NOT_FOUND && typeof window !== 'undefined'
+    ? window.location.pathname
+    : null
+
+/* How the app was launched, read once at import — on `/app` only. Links
+ * minted before the app moved off `/` still carry `?view=` / `?new=` on
+ * the root, and the landing's signed-in forward preserves that query
+ * string into `/app`, where this reader picks it up; clearing it here, on
+ * the landing, would delete the very parameters being forwarded.
  *
  * The manifest's home-screen shortcuts (see public/manifest.webmanifest)
- * land on a URL — `/?new=task` — rather than in the app's own state. These
- * are launch parameters in the strictest sense: they cannot change without
- * a fresh load, which is exactly why this is read here and used to seed
- * useState directly rather than applied from an effect. An effect would
- * render once with the wrong view and then correct itself, and would have
- * to guard against re-running.
+ * land on a URL — `/app?new=task` — rather than in the app's own state.
+ * These are launch parameters in the strictest sense: they cannot change
+ * without a fresh load, which is exactly why this is read here and used to
+ * seed useState directly rather than applied from an effect. An effect
+ * would render once with the wrong view and then correct itself, and would
+ * have to guard against re-running.
  *
  * The query string is cleared immediately, so a reload — or reopening a
  * closed tab — does not fire the same shortcut a second time. */
 const launch = (() => {
-  if (typeof window === 'undefined') return {}
+  if (typeof window === 'undefined' || currentRoute !== ROUTES.APP) return {}
   const params = new URLSearchParams(window.location.search)
   const wants = params.get('new')
   const view = params.get('view')
@@ -170,17 +191,6 @@ const launch = (() => {
     view: isViewId(view) ? view : null,
   }
 })()
-
-/* An address the app does not have, read once at import like `launch` above.
- *
- * The app lives at `/` and there is no router, but Vercel rewrites every unknown
- * path to index.html (vercel.json), so without this a mistyped or stale link
- * would silently open the app and never say it was wrong. Only the pathname is
- * judged: `?view=` and `?new=` are launch parameters on a valid path. */
-const missingPath =
-  typeof window !== 'undefined' && !isAppPath(window.location.pathname)
-    ? window.location.pathname
-    : null
 
 /** The page a session opens on, and it is three different questions:
       1. An explicit request — the "Focus" home-screen shortcut (?view=). A
@@ -1307,19 +1317,25 @@ function AppShell() {
   )
 }
 
-/** Auth gate: config first, then the session, then the app. */
+/** The app's auth gate, at `/app`: config first (in App), then the
+    session, then the shell. Signed out no longer renders a form here —
+    /login is a real address now — so the gate forwards there and renders
+    nothing while the navigation happens. */
 function Gate() {
   const { user, loading } = useAuth()
   const { settings } = useSettings()
   /* Snapshot once per mount: a visit that *started* with a session hint is a
      returning user, and the skeleton covers Firebase restoring it. Without
-     the hint there is almost certainly no session coming, so the check goes
-     straight to the sign-in form instead of flashing a loader on the
-     sign-in path. */
+     the hint there is almost certainly no session coming, so the wait is a
+     blank page rather than a loader flashing on the way to /login. */
   const [returning] = useState(() => hadSession())
 
+  useEffect(() => {
+    if (!loading && !user) window.location.replace('/login')
+  }, [loading, user])
+
   if (loading) {
-    if (!returning) return <SignIn />
+    if (!returning) return null
     /* The page this wait belongs to: the same resolution the shell will make
        once it's up, so the skeleton is already the right shape. A manifest
        shortcut or a schedule sub-tab can still override it, and the shell
@@ -1327,7 +1343,7 @@ function Gate() {
     return <SessionSkeleton view={openingView(settings.landingView)} />
   }
 
-  if (!user) return <SignIn />
+  if (!user) return null
 
   return (
     <ScheduleProvider>
@@ -1336,6 +1352,29 @@ function Gate() {
       </DayNotesProvider>
     </ScheduleProvider>
   )
+}
+
+/** The mirror gate for the public surfaces (`/`, `/login`, `/register`):
+    a signed-in visitor is forwarded to the app — the landing keeps any
+    launch query it was handed (`/?view=focus` from before the move becomes
+    `/app?view=focus`), the auth pages go straight to `/app` — and a
+    returning session waits on a blank page rather than flashing marketing
+    or a form it is about to leave. Rendered only to signed-out visitors
+    once the check resolves; before that (no session hint) the page itself
+    is shown, exactly as the old gate showed the sign-in form. */
+function PublicGate({ children, signedInTo }) {
+  const { user, loading } = useAuth()
+  const [returning] = useState(() => hadSession())
+
+  useEffect(() => {
+    if (!loading && user) window.location.replace(signedInTo)
+  }, [loading, user, signedInTo])
+
+  if (loading && returning) {
+    return <div className="auth-shell auth-shell--page" aria-hidden="true" />
+  }
+
+  return children
 }
 
 /** Keeps the browser-tab icon's clock hands at the actual local time (see
@@ -1357,6 +1396,45 @@ export default function App() {
         <LiveFavicon />
         <ThemeProvider>
           <NotFound path={missingPath} />
+        </ThemeProvider>
+      </ErrorBoundary>
+    )
+  }
+
+  /* The public surfaces. The landing renders even with Firebase
+     unconfigured — a marketing page that 500s on missing env vars helps
+     nobody, and its only backend call is the contact route — but the
+     auth pages without a project can only fail, so they keep the setup
+     notice. AuthProvider here is inert without a config (its listener
+     never attaches and `loading` starts false), which is what lets the
+     landing stand on its own. Settings and Schedule stay unmounted:
+     neither surface reads them. */
+  if (currentRoute !== ROUTES.APP) {
+    if (!firebaseReady && currentRoute !== ROUTES.LANDING) {
+      return <SetupNotice missing={missingConfigKeys} />
+    }
+    const signedInTo =
+      currentRoute === ROUTES.LANDING
+        ? `/app${typeof window !== 'undefined' ? window.location.search : ''}`
+        : '/app'
+    return (
+      <ErrorBoundary>
+        <LiveFavicon />
+        <ThemeProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <PublicGate signedInTo={signedInTo}>
+                {currentRoute === ROUTES.LANDING ? (
+                  <Landing />
+                ) : currentRoute === ROUTES.LOGIN ? (
+                  <LoginPage />
+                ) : (
+                  <RegisterPage />
+                )}
+              </PublicGate>
+            </AuthProvider>
+            <ToastStack />
+          </ToastProvider>
         </ThemeProvider>
       </ErrorBoundary>
     )

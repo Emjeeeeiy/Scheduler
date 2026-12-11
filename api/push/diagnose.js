@@ -35,7 +35,7 @@ const TEST_PAYLOAD = {
   title: 'Cadence',
   body: 'Test notification — push is working.',
   tag: 'cadence-test',
-  url: '/',
+  url: '/app',
   kind: 'test',
 }
 

@@ -412,7 +412,8 @@ describe('POST /api/push/schedule', () => {
       title: 'Standup',
       body: 'Happening now · 30m',
       tag: 'now-soon',
-      url: '/',
+      // The fixture's '/' is the pre-move app address; safeUrl rewrites it.
+      url: '/app',
     })
   })
 
@@ -489,9 +490,9 @@ describe('POST /api/push/schedule', () => {
     const a = JSON.parse(await redis.hget('push:rem:uid-1', 'a'))
     expect(a.title).toHaveLength(200)
     expect(a.body).toHaveLength(300)
-    expect(a.url).toBe('/')
-    expect(JSON.parse(await redis.hget('push:rem:uid-1', 'b')).url).toBe('/')
-    expect(JSON.parse(await redis.hget('push:rem:uid-1', 'c')).url).toBe('/')
+    expect(a.url).toBe('/app')
+    expect(JSON.parse(await redis.hget('push:rem:uid-1', 'b')).url).toBe('/app')
+    expect(JSON.parse(await redis.hget('push:rem:uid-1', 'c')).url).toBe('/app')
     expect(JSON.parse(await redis.hget('push:rem:uid-1', 'd')).url).toBe('/?view=focus')
   })
 
@@ -1056,7 +1057,7 @@ describe('POST /api/push/diagnose', () => {
       title: 'Cadence',
       body: 'Test notification — push is working.',
       tag: 'cadence-test',
-      url: '/',
+      url: '/app',
       kind: 'test',
     })
     expect(options).toMatchObject({ urgency: 'high' })

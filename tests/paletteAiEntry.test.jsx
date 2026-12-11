@@ -6,8 +6,17 @@
  */
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import App from '../src/App.jsx'
 import { parseTaskAi } from '../src/lib/aiClient.js'
+
+/* App reads its route from the pathname once, at import — and the app's
+   address is /app now, not /. Set the URL first, then import dynamically,
+   or the frozen route for the whole file would be the landing page. */
+let App
+async function loadApp() {
+  window.history.replaceState({}, '', '/app')
+  App ??= (await import('../src/App.jsx')).default
+  return App
+}
 
 vi.mock('../src/firebase.js', () => ({
   firebaseReady: true,
@@ -82,8 +91,9 @@ vi.mock('../src/state/ScheduleContext.jsx', () => ({
   }),
 }))
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear()
+  await loadApp()
   auth.emailVerified = true
   vi.mocked(parseTaskAi).mockReset()
   // jsdom has no matchMedia; the dashboard's PixelType reads it on mount.

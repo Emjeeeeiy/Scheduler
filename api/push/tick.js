@@ -136,7 +136,7 @@ export default route('push/tick', ['GET', 'POST'], async (req, res) => {
       title: reminder.title,
       body: reminder.body,
       tag: reminder.tag,
-      url: reminder.url ?? '/',
+      url: reminder.url ?? '/app',
       kind: reminder.kind,
     }
     const results = await Promise.all(subs.map((sub) => sendPush(sub, payload, { ttl, urgency: 'high' })))

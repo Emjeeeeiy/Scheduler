@@ -99,7 +99,7 @@ describe('a server push, shown by the service worker', () => {
   it('refuses a click target that leaves the site', async () => {
     for (const url of ['https://evil.test/', '//evil.test/', '/\\evil.test']) {
       const { options } = await loadWorker(WINDOWS).push({ ...reminder, url })
-      assert.equal(options.data.url, '/', url)
+      assert.equal(options.data.url, '/app', url)
     }
     const { options } = await loadWorker(WINDOWS).push({ ...reminder, url: '/?view=focus' })
     assert.equal(options.data.url, '/?view=focus')
@@ -125,7 +125,7 @@ describe('a server push, shown by the service worker', () => {
       assert.equal(title, 'Cadence')
       assert.equal(options.body, '')
       assert.equal('tag' in options, false)
-      assert.equal(options.data.url, '/')
+      assert.equal(options.data.url, '/app')
     })
   })
 })

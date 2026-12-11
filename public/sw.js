@@ -199,7 +199,7 @@ self.addEventListener('push', (event) => {
     ...(onAndroid ? {} : { icon: '/notif-icon-256.png' }),
     // Same-site paths only; the server already enforces this, and the worker
     // doesn't take its word for it.
-    data: { url: typeof payload.url === 'string' && /^\/(?![/\\])/.test(payload.url) ? payload.url : '/' },
+    data: { url: typeof payload.url === 'string' && /^\/(?![/\\])/.test(payload.url) ? payload.url : '/app' },
   }
   // The same tags the in-app desktop alerts use, so a push and an alert for
   // one task replace each other instead of stacking.
@@ -247,7 +247,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
  */
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const url = event.notification.data?.url ?? '/'
+  const url = event.notification.data?.url ?? '/app'
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {

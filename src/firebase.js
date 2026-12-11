@@ -186,9 +186,12 @@ function describeInfraFailure(caught, action) {
     no public lookup — just a sane length. */
 export const DISPLAY_NAME_MAX = 60
 
-/** Where the verification and reset links land: back on this app. */
-function actionCodeSettings() {
-  return typeof window === 'undefined' ? undefined : { url: window.location.origin }
+/** Where the verification and reset links land. Two different doors on
+    purpose: a verification click may already hold a session, so it goes to
+    the app; a reset click never does, so it goes to the login page —
+    landing either on `/` would strand the person on the marketing page. */
+function actionCodeSettings(path) {
+  return typeof window === 'undefined' ? undefined : { url: `${window.location.origin}${path}` }
 }
 
 /**
@@ -239,7 +242,7 @@ export async function registerAccount({
 
   // Best effort: a failed send is retried from the banner, never a reason to
   // undo an account that otherwise exists.
-  await sendEmailVerification(credential.user, actionCodeSettings()).catch((caught) => {
+  await sendEmailVerification(credential.user, actionCodeSettings('/app')).catch((caught) => {
     console.warn('Could not send the verification email.', caught)
   })
   return credential.user
@@ -270,7 +273,7 @@ export async function signInWithEmail({ email, password, rememberMe = true }) {
 export async function requestPasswordReset(email) {
   if (!auth) throw new Error('Firebase is not configured.')
   try {
-    await sendPasswordResetEmail(auth, email.trim(), actionCodeSettings())
+    await sendPasswordResetEmail(auth, email.trim(), actionCodeSettings('/login'))
   } catch (caught) {
     if (caught.code === 'auth/user-not-found' || caught.code === 'auth/invalid-email') return
     throw describeInfraFailure(caught, 'Sending a password reset email')
@@ -279,7 +282,7 @@ export async function requestPasswordReset(email) {
 
 export async function resendVerification() {
   if (!auth?.currentUser) throw new Error('Not signed in.')
-  await sendEmailVerification(auth.currentUser, actionCodeSettings())
+  await sendEmailVerification(auth.currentUser, actionCodeSettings('/app'))
 }
 
 /** Picks up a verification done in another tab or on another device. The
