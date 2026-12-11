@@ -82,7 +82,15 @@ describe('the hero', () => {
     expect(cue.querySelector('svg')).toBeTruthy()
   })
 
-  it('keeps Install out of the topbar nav (the install band carries it)', () => {
+  it('carries Install in the topbar nav, linking to /install', () => {
+    render(<Landing />)
+    const nav = within(screen.getByRole('navigation', { name: 'Landing page' }))
+    expect(nav.getByRole('link', { name: 'Install' }).getAttribute('href')).toBe('/install')
+    expect(nav.getByRole('link', { name: 'Features' })).toBeTruthy()
+  })
+
+  it('hides the topbar Install link in the installed version', () => {
+    window.matchMedia = vi.fn((query) => ({ matches: query.includes('standalone'), media: query }))
     render(<Landing />)
     const nav = within(screen.getByRole('navigation', { name: 'Landing page' }))
     expect(nav.queryByRole('link', { name: 'Install' })).toBeNull()

@@ -1,3 +1,4 @@
+import { useInstallPrompt } from '../../lib/useInstallPrompt.js'
 import { DotField } from '../shell/DotField.jsx'
 import { ArrowDownIcon, ClockIcon, Icon } from '../icons.jsx'
 
@@ -17,8 +18,14 @@ function BoxO(props) {
     action. It is a link now rather than a button that swapped the form in
     by dots (that swap retired with the combined sign-in screen), and it
     points at /register, its own address. Everything below it on the page
-    scrolls; the hero is the first band, not the whole screen. */
+    scrolls; the hero is the first band, not the whole screen.
+
+    The topbar's Install link is hidden in the installed version
+    (standalone): there is nothing left to install, and /install itself
+    forwards to /app from there. Everywhere else it stays — it is how a
+    visitor who came to install finds the steps. */
 export function LandingHero() {
+  const { installed } = useInstallPrompt()
   return (
     <section className="landing-hero" aria-labelledby="landing-hero-title">
       <DotField />
@@ -33,6 +40,7 @@ export function LandingHero() {
           <a href="#features">Features</a>
           <a href="#how">How to use</a>
           <a href="#contact">Contact</a>
+          {!installed && <a href="/install">Install</a>}
         </nav>
         <a className="auth-topbar__action landing-topbar__action" href="/login">
           Log in
