@@ -33,7 +33,6 @@ export function LandingHero() {
           <a href="#features">Features</a>
           <a href="#how">How to use</a>
           <a href="#contact">Contact</a>
-          <a href="/install">Install</a>
         </nav>
         <a className="auth-topbar__action landing-topbar__action" href="/login">
           Log in

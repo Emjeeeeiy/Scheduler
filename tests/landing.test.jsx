@@ -31,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  delete window.matchMedia
 })
 
 describe('the hero', () => {
@@ -81,6 +82,13 @@ describe('the hero', () => {
     expect(cue.querySelector('svg')).toBeTruthy()
   })
 
+  it('keeps Install out of the topbar nav (the install band carries it)', () => {
+    render(<Landing />)
+    const nav = within(screen.getByRole('navigation', { name: 'Landing page' }))
+    expect(nav.queryByRole('link', { name: 'Install' })).toBeNull()
+    expect(nav.getByRole('link', { name: 'Features' })).toBeTruthy()
+  })
+
   it('has no floating words or calendar previews around the headline', () => {
     const { container } = render(<Landing />)
     expect(container.querySelector('[class*="auth-cal"], [class*="auth-week"], [class*="auth-chip"]')).toBeNull()
@@ -126,6 +134,16 @@ describe('the install band', () => {
     // the prompt (or the steps) there.
     expect(screen.getByRole('link', { name: /install cadence/i }).getAttribute('href')).toBe('/install')
     expect(screen.queryByRole('button', { name: /install cadence/i })).toBeNull()
+  })
+
+  it('changes its content when Cadence is installed on this device', () => {
+    window.matchMedia = vi.fn((query) => ({ matches: query.includes('standalone'), media: query }))
+    render(<Landing />)
+    expect(screen.getByRole('heading', { name: 'Cadence is installed on this device.' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Installs like any other app.' })).toBeNull()
+    expect(screen.getByText(/looking at the installed app/i)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open Cadence' }).getAttribute('href')).toBe('/app')
+    expect(screen.queryByRole('link', { name: /install cadence/i })).toBeNull()
   })
 })
 
