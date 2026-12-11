@@ -113,6 +113,22 @@ describe('features and how to use', () => {
   })
 })
 
+describe('the install band', () => {
+  it('says Cadence installs like an app, with the details and a way to the steps', () => {
+    const { container } = render(<Landing />)
+    expect(container.querySelector('#install')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Installs like any other app.' })).toBeTruthy()
+    for (const title of ['On your desktop', 'On your phone', 'Works offline']) {
+      expect(screen.getByRole('heading', { name: title })).toBeTruthy()
+    }
+    // The band's one action is a link to the install page, not a prompt
+    // fired over the landing: /install detects the platform and carries
+    // the prompt (or the steps) there.
+    expect(screen.getByRole('link', { name: /install cadence/i }).getAttribute('href')).toBe('/install')
+    expect(screen.queryByRole('button', { name: /install cadence/i })).toBeNull()
+  })
+})
+
 describe('the footer', () => {
   it('navigates on the page, to the account, and to the legal documents', async () => {
     render(<Landing />)

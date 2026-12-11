@@ -1,0 +1,100 @@
+/* `/install`, modelled on a download page: detect the visitor's platform,
+ * lead with it, and let every other platform be one tap away. What is
+ * worth pinning:
+ *
+ * - the detected platform is selected by default (and marked "This
+ *   device"), with its steps in the detail panel;
+ * - choosing another platform swaps the steps, with the pressed tile
+ *   saying which one that is;
+ * - Chromium's deferred install prompt becomes the page's Install button,
+ *   and accepting it (or already running standalone) turns the lead panel
+ *   into the installed state;
+ * - a signed-in visitor gets Open app, not Log in — and is not forwarded
+ *   away, which App.jsx guarantees by keeping this page outside its
+ *   signed-in gate (asserted there by the route, here by rendering).
+ */
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const auth = vi.hoisted(() => ({ user: null }))
+
+vi.mock('../src/state/AuthContext.jsx', () => ({
+  useAuth: () => ({ user: auth.user }),
+}))
+
+import { InstallPage } from '../src/components/landing/InstallPage.jsx'
+
+const WIN_CHROME =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36'
+
+function setNavigator({ userAgent = WIN_CHROME, platform = 'Win32', maxTouchPoints = 0 } = {}) {
+  Object.defineProperty(window.navigator, 'userAgent', { value: userAgent, configurable: true })
+  Object.defineProperty(window.navigator, 'platform', { value: platform, configurable: true })
+  Object.defineProperty(window.navigator, 'maxTouchPoints', { value: maxTouchPoints, configurable: true })
+}
+
+function beforeInstallPrompt() {
+  const event = new Event('beforeinstallprompt')
+  event.prompt = vi.fn()
+  event.userChoice = Promise.resolve({ outcome: 'accepted' })
+  return event
+}
+
+beforeEach(() => {
+  auth.user = null
+  setNavigator()
+})
+afterEach(() => {
+  cleanup()
+  delete window.matchMedia
+})
+
+describe('/install', () => {
+  it('leads with the detected platform, marked as this device', () => {
+    render(<InstallPage />)
+    expect(screen.getByRole('heading', { name: 'For Windows' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /windows/i }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('This device')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Install on Windows' })).toBeTruthy()
+  })
+
+  it('swaps the steps when another platform is chosen', () => {
+    render(<InstallPage />)
+    fireEvent.click(screen.getByRole('button', { name: /iphone & ipad/i }))
+    expect(screen.getByRole('button', { name: /iphone & ipad/i }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'Install on iPhone & iPad' })).toBeTruthy()
+    expect(screen.getByText(/Add to Home Screen/)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Install on Windows' })).toBeNull()
+  })
+
+  it('offers Chromium\'s own prompt as Install Cadence, and spends it on click', async () => {
+    render(<InstallPage />)
+    const event = beforeInstallPrompt()
+    fireEvent(window, event)
+
+    // Lead panel and the selected platform's detail panel both offer it.
+    const buttons = await screen.findAllByRole('button', { name: /install cadence/i })
+    expect(buttons.length).toBeGreaterThan(0)
+    fireEvent.click(buttons[0])
+    await waitFor(() => expect(event.prompt).toHaveBeenCalledTimes(1))
+
+    fireEvent(window, new Event('appinstalled'))
+    expect(await screen.findByRole('heading', { name: /installed on this device/i })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open Cadence' }).getAttribute('href')).toBe('/app')
+  })
+
+  it('says so when Cadence is already installed (standalone display mode)', () => {
+    window.matchMedia = vi.fn((query) => ({ matches: query.includes('standalone'), media: query }))
+    render(<InstallPage />)
+    expect(screen.getByRole('heading', { name: /installed on this device/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /install cadence/i })).toBeNull()
+  })
+
+  it('labels the topbar for a signed-in visitor, and stays put', () => {
+    auth.user = { uid: 'user-1' }
+    render(<InstallPage />)
+    expect(screen.getByRole('link', { name: 'Open app' }).getAttribute('href')).toBe('/app')
+    expect(screen.queryByRole('link', { name: 'Log in' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Install on Windows' })).toBeTruthy()
+  })
+})

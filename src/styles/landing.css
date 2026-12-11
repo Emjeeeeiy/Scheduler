@@ -771,3 +771,353 @@ a.auth-topbar__action {
     min-height: 48px;
   }
 }
+
+/* ================================================================ install == */
+
+/* `/install` — the download page, honestly adapted: there is no installer
+   file, so the page is platform steps around the browser's own install
+   prompt. Same flat vocabulary as the landing: hairline-divided bands, no
+   cards, coral only on the install/open actions and the chosen platform's
+   label. */
+
+.install-main {
+  width: min(880px, 100%);
+  margin: 0 auto;
+  padding: 48px 28px 72px;
+  flex: 1;
+}
+
+.install__title {
+  font-size: clamp(34px, 4.6vw, 54px);
+  font-weight: var(--font-weight-figure);
+  letter-spacing: -0.03em;
+  line-height: 1.06;
+  text-wrap: balance;
+  margin-top: 10px;
+}
+
+.install__lead {
+  margin-top: 16px;
+  max-width: 62ch;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.install-detected {
+  margin-top: 48px;
+  padding-top: 32px;
+  border-top: 1px solid var(--color-border);
+}
+
+.install-detected__title {
+  font-size: var(--text-headline);
+  font-weight: var(--font-weight-figure);
+  letter-spacing: -0.02em;
+}
+
+.install-detected__body {
+  margin-top: 10px;
+  max-width: 56ch;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.install-detected__action {
+  margin-top: 20px;
+}
+
+.install-platforms {
+  margin-top: 56px;
+  padding-top: 36px;
+  border-top: 1px solid var(--color-border);
+  scroll-margin-top: 20px;
+}
+
+.install-platforms__title,
+.install-why__title {
+  font-size: var(--text-headline);
+  font-weight: var(--font-weight-figure);
+  letter-spacing: -0.02em;
+  margin-bottom: 24px;
+}
+
+.install-platforms__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* A tile is a button in a divided cell: flat at rest, the hover-surface step
+   when chosen — the sidebar row's own selected idiom, with the label in the
+   accent's text step. */
+.install-platform {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+.install-platform:hover {
+  background: var(--color-surface-2);
+}
+
+.install-platform--active {
+  background: var(--color-surface-2);
+}
+
+.install-platform__icon {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 12px;
+}
+
+.install-platform--active .install-platform__icon {
+  color: var(--color-accent-line);
+}
+
+.install-platform__label {
+  font-size: var(--text-title);
+  font-weight: var(--font-weight-title);
+  margin-bottom: 6px;
+}
+
+.install-platform--active .install-platform__label {
+  color: var(--color-accent-text);
+}
+
+.install-platform__blurb {
+  font-size: var(--text-label);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+.install-platform__here {
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: var(--text-nano);
+  font-weight: var(--font-weight-nano);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.install-detail {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--color-border);
+  max-width: 720px;
+}
+
+.install-detail__title {
+  font-size: var(--text-title);
+  font-weight: var(--font-weight-title);
+  margin-bottom: 14px;
+}
+
+.install-detail__steps {
+  padding-left: 22px;
+  display: grid;
+  gap: 10px;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.install-detail__steps li::marker {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  color: var(--color-text-muted);
+}
+
+.install-detail__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.install-detail__open {
+  padding: 11px 22px;
+  font-size: var(--text-icon);
+}
+
+.install-why {
+  margin-top: 64px;
+  padding-top: 36px;
+  border-top: 1px solid var(--color-border);
+}
+
+.install-why__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.install-why__note {
+  margin-top: 28px;
+  max-width: 62ch;
+  font-size: var(--text-meta);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.install-footer {
+  border-top: 1px solid var(--color-border);
+  padding: 24px 28px 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px 28px;
+}
+
+.install-footer .landing-brand {
+  margin-right: auto;
+}
+
+.install-footer__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+}
+
+.install-footer__nav a {
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-label);
+  padding: 6px 2px;
+}
+
+.install-footer__nav a:hover {
+  color: var(--color-text-primary);
+}
+
+.install-footer__fine {
+  width: 100%;
+  font-size: var(--text-meta);
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 900px) {
+  .install-main {
+    padding: 36px 20px 56px;
+  }
+
+  .install-platforms__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .install-platform:nth-child(odd) {
+    border-left: none;
+    padding-left: 0;
+  }
+
+  .install-platform:nth-child(n + 3) {
+    border-top: 1px solid var(--color-border);
+    padding-top: 18px;
+  }
+
+  .install-why__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .install-why__grid > :not([hidden]) ~ :not([hidden]) {
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+    padding-left: 0;
+    padding-top: 18px;
+  }
+}
+
+@media (max-width: 640px) {
+  .install-platforms__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .install-platform {
+    border-left: none;
+    padding-left: 0;
+  }
+
+  .install-platform:nth-child(n + 2) {
+    border-top: 1px solid var(--color-border);
+    padding-top: 18px;
+  }
+
+  .install-detected__action {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .install-detail__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .install-detail__actions .primary-button,
+  .install-detail__open {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .install-footer {
+    padding: 20px 20px 24px;
+  }
+
+  .install-footer__nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 8px 4px;
+    font-size: var(--text-item);
+  }
+}
+
+/* The landing's install band (LandingInstall.jsx) — three points and the
+   install action, in the same divided vocabulary as Features. */
+.landing-install__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 40px;
+}
+
+.landing-install__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+@media (max-width: 900px) {
+  .landing-install__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-install__grid > :not([hidden]) ~ :not([hidden]) {
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+    padding-left: 0;
+    padding-top: 18px;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-install__actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: 320px;
+  }
+
+  .landing-install__actions .primary-button {
+    width: 100%;
+    min-height: 48px;
+  }
+}

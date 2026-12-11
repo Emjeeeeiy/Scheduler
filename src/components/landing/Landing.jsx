@@ -4,6 +4,7 @@ import { BulbIcon, ClockIcon, FocusIcon, InboxIcon, JournalIcon, TrendIcon } fro
 import { LandingHero } from './LandingHero.jsx'
 import { LandingPreview } from './LandingPreview.jsx'
 import { LandingFooter } from './LandingFooter.jsx'
+import { LandingInstall } from './LandingInstall.jsx'
 
 const FEATURES = [
   {
@@ -146,6 +147,8 @@ export function Landing() {
             </div>
           </div>
         </section>
+
+        <LandingInstall />
       </main>
 
       <LandingFooter onOpenLegal={setLegalOpen} />

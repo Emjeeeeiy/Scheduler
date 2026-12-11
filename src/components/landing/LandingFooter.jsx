@@ -45,6 +45,7 @@ export function LandingFooter({ onOpenLegal }) {
           <a href="/login">Log in</a>
           <a href="/register">Create account</a>
           <a href="/app">Open the app</a>
+          <a href="/install">Install the app</a>
         </nav>
 
         <nav className="landing-footer__col" aria-label="Legal">

@@ -1,9 +1,11 @@
 /* Which surface an address names. There is still no router — the page is
    chosen once, at load, from the pathname, and in-app navigation below
    `/app` remains remembered state (`view` in App.jsx). The four addresses
-   are real URLs now because the landing page and the two auth pages are
-   things a visitor can be sent, bookmark, or have a search engine index:
-   `/` is the landing, `/login` and `/register` are the auth pages, and
+   are real URLs now because the landing page, the install page, and the
+   two auth pages are things a visitor can be sent, bookmark, or have a
+   search engine index:
+   `/` is the landing, `/login` and `/register` are the auth pages,
+   `/install` is how the app gets onto a device, and
    `/app` is the signed-in shell the app used to serve at `/`.
    `?view=` and `?new=` are launch parameters on `/app` (and are forwarded
    there from `/` for links minted before the move); a hash is an in-page
@@ -20,6 +22,7 @@ export const ROUTES = {
   LOGIN: 'login',
   REGISTER: 'register',
   APP: 'app',
+  INSTALL: 'install',
   NOT_FOUND: 'not-found',
 }
 
@@ -30,6 +33,7 @@ const BY_PATH = new Map([
   ['/login', ROUTES.LOGIN],
   ['/register', ROUTES.REGISTER],
   ['/app', ROUTES.APP],
+  ['/install', ROUTES.INSTALL],
 ])
 
 /** Which surface `pathname` names. One trailing slash is forgiven

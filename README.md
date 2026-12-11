@@ -360,7 +360,7 @@ src/
     backStack.js         the phone's Back button — layers that each own one history entry
     useBackLayer.js      how a dialog, popover, note or screen joins that stack
     appPath.js           which surface an address names — `/` landing, `/login`,
-                         `/register`, `/app`; anything else is the 404 page
+                         `/register`, `/install`, `/app`; anything else is the 404 page
     dotField.js          the dot grid and ribbon — pure geometry, no canvas
     usePersistentState.js
     useModalA11y.js       shared focus-trap/restore/Escape contract for every dialog
@@ -380,9 +380,10 @@ src/
     icons.jsx            the one drawn icon set — shared by every group below
     auth/                AuthPage (the /login + /register shell), LoginPage,
                          RegisterPage, LoginForm, RegisterForm, PasswordField
-    landing/             the public page at `/`: LandingHero (the old sign-in
-                         hero), LandingPreview (the token-drawn mock), ContactForm
-                         and LandingFooter
+    landing/             the public pages: Landing at `/` (LandingHero — the old
+                         sign-in hero — LandingPreview, ContactForm, LandingFooter)
+                         and InstallPage at `/install` (platform-detected install
+                         steps around the browser's own PWA prompt)
     views/               the screens: Dashboard, TodayView, WeekGrid, MonthCalendar,
                          ReviewView, FocusMode, JournalView, SettingsView
     settings/            what Settings is made of: one component per category
@@ -437,7 +438,8 @@ static files before rewrites — an existing asset is served, not rewritten.
 The catch-all rewrite is also why there is a **404 page inside the app**: every
 path without a dot is served `index.html`, so `App.jsx` checks the pathname
 (`src/lib/appPath.js` — `routeFromPath`: `/` and `/index.html` are the landing,
-`/login` and `/register` the auth pages, `/app` the signed-in shell) and shows
+`/login` and `/register` the auth pages, `/install` the install page, `/app`
+the signed-in shell) and shows
 the `NotFound` page for anything else, before Firebase or either gate. It is a
 *soft* 404 — the response is still HTTP 200, since the rewrite is what served
 it — and a path containing a dot (`/x.php`) never reaches the app at all and
@@ -446,7 +448,7 @@ engines, which today all share the one `index.html` description) would need a
 second Vite entry and a narrower rewrite; not done yet — the landing is
 shareable by URL, just not yet indexable per page. There is still no router
 library: the surface is chosen once at load from the pathname, navigation
-between the four addresses is plain links, and everything inside `/app` is
+between the five addresses is plain links, and everything inside `/app` is
 still remembered state. Links minted before the move (`/?view=…`, the old PWA
 shortcuts) forward into `/app` with their query intact; the manifest's
 `start_url` and shortcuts now point at `/app` directly.
