@@ -97,7 +97,12 @@ const detectedLabel = (id) => PLATFORMS.find((platform) => platform.id === id)?.
 
     Unlike the landing and auth pages this one does not forward a
     signed-in visitor to /app: installing on a new device is something a
-    signed-in person does too, often on purpose. */
+    signed-in person does too, often on purpose. The one visit it does
+    forward is an installed one: seen from the installed app itself
+    (standalone display mode — or the moment right after this page's own
+    prompt is accepted), there is nothing left to install, so the page
+    renders nothing and replaces to /app rather than offering an install
+    the device already has. */
 export function InstallPage() {
   const { user } = useAuth()
   const { canInstall, installed, promptInstall } = useInstallPrompt()
@@ -120,6 +125,17 @@ export function InstallPage() {
       document.title = previous
     }
   }, [])
+
+  /* Not available in the installed version (above): forward to the app and
+     render nothing meanwhile, so a standalone visit — a deep link opened
+     in the installed window, say — never flashes install steps at a
+     device that has already installed. A replace, so Back does not return
+     here to be forwarded again. */
+  useEffect(() => {
+    if (installed) window.location.replace('/app')
+  }, [installed])
+
+  if (installed) return null
 
   return (
     <div className="landing install-page">
@@ -147,20 +163,7 @@ export function InstallPage() {
         </p>
 
         <section className="install-detected" aria-labelledby="install-detected-title">
-          {installed ? (
-            <>
-              <h2 className="install-detected__title" id="install-detected-title">
-                Cadence is installed on this device
-              </h2>
-              <p className="install-detected__body">
-                Open it from your desktop, dock, or home screen — your schedule works
-                offline and syncs when you are connected again.
-              </p>
-              <a className="primary-button primary-button--lg install-detected__action" href="/app">
-                Open Cadence
-              </a>
-            </>
-          ) : canInstall ? (
+          {canInstall ? (
             <>
               <h2 className="install-detected__title" id="install-detected-title">
                 For {detectedLabel(detected)}
@@ -225,7 +228,7 @@ export function InstallPage() {
               ))}
             </ol>
             <div className="install-detail__actions">
-              {canInstall && !installed && platform.id !== 'web' && (
+              {canInstall && platform.id !== 'web' && (
                 <button
                   type="button"
                   className="primary-button primary-button--lg button--icon-label"

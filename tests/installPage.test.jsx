@@ -7,8 +7,9 @@
  * - choosing another platform swaps the steps, with the pressed tile
  *   saying which one that is;
  * - Chromium's deferred install prompt becomes the page's Install button,
- *   and accepting it (or already running standalone) turns the lead panel
- *   into the installed state;
+ *   and accepting it (or already running standalone) makes the page
+ *   unavailable — it forwards to /app and renders nothing, because in the
+ *   installed version there is nothing left to install;
  * - a signed-in visitor gets Open app, not Log in — and is not forwarded
  *   away, which App.jsx guarantees by keeping this page outside its
  *   signed-in gate (asserted there by the route, here by rendering).
@@ -78,15 +79,22 @@ describe('/install', () => {
     fireEvent.click(buttons[0])
     await waitFor(() => expect(event.prompt).toHaveBeenCalledTimes(1))
 
+    // Accepting the prompt installs the app — from here the install page
+    // has done its job, so it forwards to /app and renders nothing.
     fireEvent(window, new Event('appinstalled'))
-    expect(await screen.findByRole('heading', { name: /installed on this device/i })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Open Cadence' }).getAttribute('href')).toBe('/app')
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: /install on windows/i })).toBeNull(),
+    )
+    expect(screen.queryByRole('button', { name: /install cadence/i })).toBeNull()
   })
 
-  it('says so when Cadence is already installed (standalone display mode)', () => {
+  it('is not available in the installed version (standalone display mode)', () => {
     window.matchMedia = vi.fn((query) => ({ matches: query.includes('standalone'), media: query }))
-    render(<InstallPage />)
-    expect(screen.getByRole('heading', { name: /installed on this device/i })).toBeTruthy()
+    const { container } = render(<InstallPage />)
+    // Forwarding to /app is the effect's job; what the visitor must never
+    // be shown is the install page itself.
+    expect(container.textContent).toBe('')
+    expect(screen.queryByRole('heading', { name: /every device you own/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /install cadence/i })).toBeNull()
   })
 
