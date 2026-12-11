@@ -13,12 +13,14 @@ describe('routeFromPath', () => {
     assert.equal(routeFromPath('/login'), 'login')
     assert.equal(routeFromPath('/register'), 'register')
     assert.equal(routeFromPath('/app'), 'app')
+    assert.equal(routeFromPath('/install'), 'install')
   })
 
   it('forgives one trailing slash, so a copied link does not 404', () => {
     assert.equal(routeFromPath('/login/'), 'login')
     assert.equal(routeFromPath('/register/'), 'register')
     assert.equal(routeFromPath('/app/'), 'app')
+    assert.equal(routeFromPath('/install/'), 'install')
     assert.equal(routeFromPath('/index.html/'), 'landing')
   })
 

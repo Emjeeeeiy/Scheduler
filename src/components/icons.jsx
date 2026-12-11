@@ -820,6 +820,75 @@ export function PinIcon(props) {
   )
 }
 
+/** The four panes. Drawn as a window grid rather than the filled brand mark:
+    an outline in the set's own stroke, labelled by the word beside it. */
+export function WindowsIcon(props) {
+  return (
+    <Icon {...props}>
+      <rect x="3.5" y="5" width="7.5" height="6.5" rx="1" />
+      <rect x="13" y="5" width="7.5" height="6.5" rx="1" />
+      <rect x="3.5" y="13" width="7.5" height="6.5" rx="1" />
+      <rect x="13" y="13" width="7.5" height="6.5" rx="1" />
+    </Icon>
+  )
+}
+
+/** An apple with its leaf — the outline grammar's version of the shape. */
+export function AppleIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M12 7.4c-.6-2.4.7-4.3 3.2-4.9.3 2.3-1.1 4.5-3.2 4.9Z" />
+      <path d="M12 7.4c-1.2-1.3-3-1.9-4.6-1.2-2.2 1-3.3 3.6-3 6.1.3 2.9 1.9 6.7 4 7.8 1.1.6 2.3.2 3.6.2s2.5.4 3.6-.2c2.1-1.1 3.7-4.9 4-7.8.3-2.5-.8-5.1-3-6.1-1.5-.7-3.3-.1-4.6 1.2Z" />
+    </Icon>
+  )
+}
+
+/** The robot: antennae, a domed head with two eyes, and a body on legs. */
+export function AndroidIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M7.5 4 9 7M16.5 4 15 7" />
+      <path d="M5 10.5a7 5.5 0 0 1 14 0v1H5Z" />
+      <path d="M5 13.5h14V19a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19Z" />
+      <circle cx="9.5" cy="9" r="0.6" />
+      <circle cx="14.5" cy="9" r="0.6" />
+      <path d="M9 20.5v1.5M15 20.5v1.5" />
+    </Icon>
+  )
+}
+
+/** A terminal prompt in a window — the generic Linux desktop. */
+export function LinuxIcon(props) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2" />
+      <path d="m7 9.5 3.5 2.5L7 14.5" />
+      <path d="M12.5 15.5H17" />
+    </Icon>
+  )
+}
+
+/** A phone slab with its home bar. */
+export function SmartphoneIcon(props) {
+  return (
+    <Icon {...props}>
+      <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+      <path d="M10.5 18.5h3" />
+    </Icon>
+  )
+}
+
+/** The web itself: a globe with its meridians. */
+export function GlobeIcon(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18" />
+      <path d="M12 3c2.6 2.7 4 5.8 4 9s-1.4 6.3-4 9c-2.6-2.7-4-5.8-4-9s1.4-6.3 4-9Z" />
+    </Icon>
+  )
+}
+
 export function DownloadIcon(props) {
   return (
     <Icon {...props}>

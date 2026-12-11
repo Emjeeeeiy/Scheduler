@@ -31,6 +31,7 @@ import { VerifyEmailBanner } from './components/shell/VerifyEmailBanner.jsx'
 import { LoginPage } from './components/auth/LoginPage.jsx'
 import { RegisterPage } from './components/auth/RegisterPage.jsx'
 import { Landing } from './components/landing/Landing.jsx'
+import { InstallPage } from './components/landing/InstallPage.jsx'
 import { Dashboard } from './components/views/Dashboard.jsx'
 import { TodayView } from './components/views/TodayView.jsx'
 import { TodoModal } from './components/calendar/TodoModal.jsx'
@@ -1401,16 +1402,15 @@ export default function App() {
     )
   }
 
-  /* The public surfaces. The landing renders even with Firebase
-     unconfigured — a marketing page that 500s on missing env vars helps
-     nobody, and its only backend call is the contact route — but the
-     auth pages without a project can only fail, so they keep the setup
-     notice. AuthProvider here is inert without a config (its listener
-     never attaches and `loading` starts false), which is what lets the
-     landing stand on its own. Settings and Schedule stay unmounted:
-     neither surface reads them. */
+  /* The public surfaces. The landing and install pages render even with
+     Firebase unconfigured — a marketing page that 500s on missing env vars
+     helps nobody — but the auth pages without a project can only fail, so
+     they keep the setup notice. AuthProvider here is inert without a
+     config (its listener never attaches and `loading` starts false), which
+     is what lets those pages stand on their own. Settings and Schedule
+     stay unmounted: neither surface reads them. */
   if (currentRoute !== ROUTES.APP) {
-    if (!firebaseReady && currentRoute !== ROUTES.LANDING) {
+    if (!firebaseReady && currentRoute !== ROUTES.LANDING && currentRoute !== ROUTES.INSTALL) {
       return <SetupNotice missing={missingConfigKeys} />
     }
     const signedInTo =
@@ -1423,15 +1423,23 @@ export default function App() {
         <ThemeProvider>
           <ToastProvider>
             <AuthProvider>
-              <PublicGate signedInTo={signedInTo}>
-                {currentRoute === ROUTES.LANDING ? (
-                  <Landing />
-                ) : currentRoute === ROUTES.LOGIN ? (
-                  <LoginPage />
-                ) : (
-                  <RegisterPage />
-                )}
-              </PublicGate>
+              {/* /install stands outside PublicGate on purpose: a signed-in
+                  visitor sends themselves there to install Cadence on this
+                  (new) device, and forwarding them to /app would eat the
+                  errand. It reads the session only to label its buttons. */}
+              {currentRoute === ROUTES.INSTALL ? (
+                <InstallPage />
+              ) : (
+                <PublicGate signedInTo={signedInTo}>
+                  {currentRoute === ROUTES.LANDING ? (
+                    <Landing />
+                  ) : currentRoute === ROUTES.LOGIN ? (
+                    <LoginPage />
+                  ) : (
+                    <RegisterPage />
+                  )}
+                </PublicGate>
+              )}
             </AuthProvider>
             <ToastStack />
           </ToastProvider>

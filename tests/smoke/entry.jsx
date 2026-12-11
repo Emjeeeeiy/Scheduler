@@ -36,6 +36,7 @@ import { normalizeNote } from '@cadence/shared/journal.js'
 import { LoginPage } from '../../src/components/auth/LoginPage.jsx'
 import { RegisterPage } from '../../src/components/auth/RegisterPage.jsx'
 import { Landing } from '../../src/components/landing/Landing.jsx'
+import { InstallPage } from '../../src/components/landing/InstallPage.jsx'
 import { LoginForm } from '../../src/components/auth/LoginForm.jsx'
 import { RegisterForm } from '../../src/components/auth/RegisterForm.jsx'
 import { LegalModal } from '../../src/components/auth/LegalModal.jsx'
@@ -92,6 +93,7 @@ const cases = [
   ['SetupNotice', <SetupNotice missing={['VITE_FIREBASE_API_KEY']} />],
   ['NotFound', <NotFound path="/nowhere" />],
   ['Landing', <Landing />],
+  ['InstallPage', <InstallPage />],
   ['LoginPage', <LoginPage />],
   ['RegisterPage', <RegisterPage />],
   ['LoginForm', <LoginForm onForgotPassword={noop} />],
@@ -227,6 +229,9 @@ const landing = render(<Landing />)
 expect('Landing opens on the hero, with its one action pointing at /register', landing.includes('Plan') && landing.includes('href="/register"') && landing.includes('Get started'))
 expect('Landing topbar offers Log in at the far right', landing.includes('landing-topbar__action') && landing.includes('href="/login"'))
 expect('Landing carries Features, How to use, and the contact form in its footer', landing.includes('id="features"') && landing.includes('id="how"') && landing.includes('id="contact"') && landing.includes('Send message'))
+expect('Landing nav and footer link to /install', landing.includes('href="/install"'))
+const install = render(<InstallPage />)
+expect('Install page carries the platform grid and a step panel', install.includes('Choose your platform') && install.includes('Install on') && install.includes('aria-pressed'))
 expect('Landing no longer draws the calendar or week previews', !landing.includes('auth-cal') && !landing.includes('auth-week'))
 const loginPage = render(<LoginPage />)
 expect('Login page keeps the Google button', loginPage.includes('Sign in with Google'))
