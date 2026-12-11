@@ -68,7 +68,8 @@ const PLATFORMS = [
     Icon: SmartphoneIcon,
     blurb: 'Full-screen from your home screen.',
     steps: [
-      'In Safari, tap Share — the square with an upward arrow.',
+      'Open this page in Safari first — on iPhone and iPad, only Safari can add Cadence to your home screen as an app. (In Chrome or another browser there, copy the address and open it in Safari.)',
+      'Tap Share — the square with an upward arrow.',
       'Choose Add to Home Screen, then Add.',
       'Open Cadence from your home screen. It runs full-screen, and your schedule is available offline after the first visit.',
     ],
@@ -92,8 +93,13 @@ const detectedLabel = (id) => PLATFORMS.find((platform) => platform.id === id)?.
     desktop or store app to hand over: installing is the browser adding the
     web app (manifest + service worker), so the honest version of the
     download button is Chromium's own install prompt, with per-platform
-    steps for the browsers that install from their menus instead. Nothing
-    here is a file to download, and nothing pretends otherwise.
+    steps for the browsers that install from their menus instead. Where
+    there is no prompt (Safari above all — iPhone installs only from
+    Safari's Share menu), the lead panel shows the detected platform's
+    steps inline and offers no app button at all: a coral "Open Cadence"
+    there only bounced a signed-out visitor to sign-in, which reads as
+    the install button failing. Nothing here is a file to download, and
+    nothing pretends otherwise.
 
     Unlike the landing and auth pages this one does not forward a
     signed-in visitor to /app: installing on a new device is something a
@@ -117,6 +123,7 @@ export function InstallPage() {
   )
   const [selected, setSelected] = useState(() => (isPlatformId(detected) ? detected : 'web'))
   const platform = PLATFORMS.find((entry) => entry.id === selected) ?? PLATFORMS[5]
+  const detectedPlatform = PLATFORMS.find((entry) => entry.id === detected)
 
   useEffect(() => {
     const previous = document.title
@@ -187,12 +194,25 @@ export function InstallPage() {
                 For {detectedLabel(detected)}
               </h2>
               <p className="install-detected__body">
-                This browser installs from its own menu rather than a prompt — pick your
-                platform below for the exact steps, or just open Cadence in the browser.
+                This browser has no install prompt — installing is done from its own
+                menu, in these steps:
               </p>
-              <a className="primary-button primary-button--lg install-detected__action" href="/app">
-                Open Cadence
-              </a>
+              {detectedPlatform && detectedPlatform.id !== 'web' ? (
+                <ol className="install-detail__steps install-detected__steps">
+                  {detectedPlatform.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="install-detected__body">
+                  Pick your platform below for the exact steps.
+                </p>
+              )}
+              <div className="install-detected__actions">
+                <a className="ghost-button install-detail__open" href="/app">
+                  Open the web app instead
+                </a>
+              </div>
             </>
           )}
         </section>

@@ -14,7 +14,7 @@
  *   away, which App.jsx guarantees by keeping this page outside its
  *   signed-in gate (asserted there by the route, here by rendering).
  */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const auth = vi.hoisted(() => ({ user: null }))
@@ -27,6 +27,8 @@ import { InstallPage } from '../src/components/landing/InstallPage.jsx'
 
 const WIN_CHROME =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36'
+const IPHONE_SAFARI =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
 
 function setNavigator({ userAgent = WIN_CHROME, platform = 'Win32', maxTouchPoints = 0 } = {}) {
   Object.defineProperty(window.navigator, 'userAgent', { value: userAgent, configurable: true })
@@ -96,6 +98,22 @@ describe('/install', () => {
     expect(container.textContent).toBe('')
     expect(screen.queryByRole('heading', { name: /every device you own/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /install cadence/i })).toBeNull()
+  })
+
+  // Regression guard: on iPhone there is no install prompt to offer, and
+  // the lead panel used to carry a coral Open Cadence button instead —
+  // which sent a signed-out visitor to sign-in, reading exactly like the
+  // install button had failed. The steps are the action there.
+  it('on iPhone shows the Safari steps inline, with no app button to bounce to sign-in', () => {
+    setNavigator({ userAgent: IPHONE_SAFARI, platform: 'iPhone', maxTouchPoints: 5 })
+    const { container } = render(<InstallPage />)
+    expect(screen.getByRole('heading', { name: 'For iPhone & iPad' })).toBeTruthy()
+    expect(screen.getAllByText(/only Safari can add Cadence/).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: /iphone & ipad/i }).getAttribute('aria-pressed')).toBe('true')
+
+    const lead = container.querySelector('.install-detected')
+    expect(within(lead).queryByRole('link', { name: 'Open Cadence' })).toBeNull()
+    expect(within(lead).getByRole('link', { name: 'Open the web app instead' }).getAttribute('href')).toBe('/app')
   })
 
   it('labels the topbar for a signed-in visitor, and stays put', () => {

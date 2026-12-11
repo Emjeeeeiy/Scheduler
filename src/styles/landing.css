@@ -828,6 +828,18 @@ a.auth-topbar__action {
   margin-top: 20px;
 }
 
+.install-detected__steps {
+  margin-top: 18px;
+  max-width: 720px;
+}
+
+.install-detected__actions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .install-platforms {
   margin-top: 56px;
   padding-top: 36px;
