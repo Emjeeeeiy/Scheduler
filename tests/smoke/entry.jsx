@@ -230,6 +230,7 @@ expect('Landing opens on the hero, with its one action pointing at /register', l
 expect('Landing topbar offers Log in at the far right', landing.includes('landing-topbar__action') && landing.includes('href="/login"'))
 expect('Landing carries Features, How to use, and the contact form in its footer', landing.includes('id="features"') && landing.includes('id="how"') && landing.includes('id="contact"') && landing.includes('Send message'))
 expect('Landing nav and footer link to /install', landing.includes('href="/install"'))
+expect('Landing carries the install band with its three points', landing.includes('id="install"') && landing.includes('Installs like any other app.') && landing.includes('Works offline'))
 const install = render(<InstallPage />)
 expect('Install page carries the platform grid and a step panel', install.includes('Choose your platform') && install.includes('Install on') && install.includes('aria-pressed'))
 expect('Landing no longer draws the calendar or week previews', !landing.includes('auth-cal') && !landing.includes('auth-week'))

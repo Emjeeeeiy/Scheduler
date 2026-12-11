@@ -1078,3 +1078,46 @@ a.auth-topbar__action {
     font-size: var(--text-item);
   }
 }
+
+/* The landing's install band (LandingInstall.jsx) — three points and the
+   install action, in the same divided vocabulary as Features. */
+.landing-install__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 40px;
+}
+
+.landing-install__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+@media (max-width: 900px) {
+  .landing-install__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-install__grid > :not([hidden]) ~ :not([hidden]) {
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+    padding-left: 0;
+    padding-top: 18px;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-install__actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: 320px;
+  }
+
+  .landing-install__actions .primary-button {
+    width: 100%;
+    min-height: 48px;
+  }
+}
