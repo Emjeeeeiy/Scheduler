@@ -154,7 +154,6 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
      The grid blocks open the editor on click — there is no checkbox there —
      so marking a busy day done meant opening every task one by one. */
   const dayList = [...allDay, ...[...timed].sort((a, b) => a.startMin - b.startMin)]
-  const dayOpen = dayList.filter((t) => !t.done).length
 
   /* One chronological sequence for agenda mode: all-day tasks first, then
      everything with a clock time. Deliberately excludes the rail's events —
@@ -652,9 +651,8 @@ export function TodayView({ focusKey, planSignal, onEdit, onCreate, onEditEvent,
               {
                 id: 'today',
                 label: isToday ? "Today's tasks" : 'Tasks on this day',
-                count: dayOpen > 0 ? dayOpen : undefined,
               },
-              { id: 'templates', label: 'Templates', count: templates.length > 0 ? templates.length : undefined },
+              { id: 'templates', label: 'Templates' },
             ]}
           />
         </div>

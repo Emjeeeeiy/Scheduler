@@ -288,3 +288,76 @@
   --color-tag-purple:      #bd8bf2;
   --color-tag-slate:       #94a3b8;
 }
+
+/* --- Inside the app only: White/Black 60% + Silver Gray 30% + Coral 10% ----
+   The signed-in pages (Dashboard, Day/Week/Month, Review, Focus, Journal,
+   Settings, and every dialog/popover they open) sit on a stricter neutral
+   ramp than the public pages: a pure white/black page is the 60% ground, the
+   silver-gray steps below are the 30% secondary surfaces, text and lines,
+   and coral stays the ~10% accent for action, selection and now — its tokens
+   above do not change. The landing, sign-in and install pages have no
+   `.app-shell` in their DOM, so they keep the warm Paper ramp declared
+   above, untouched.
+
+   Scoped on `:root:has(.app-shell)` rather than on `.app-shell` itself so
+   the docked sheets DockedLayer portals onto <body> (account menu,
+   notifications, the Journal ⋯ menu) inherit the ramp too — custom
+   properties set on the root reach a portal, ones set on the shell would
+   not. Declared in the same three places as every other theme colour (the
+   No-Auto-Flip Rule): light here, dark in the OS media query and under the
+   in-app toggle, each `:has(…)` form out-specifying its global counterpart.
+
+   Two floors hold this ramp together and are pinned by
+   tests/accentTokens.test.js: light Sunken may not go darker than #EAEAEA
+   (the accent-line step falls under the 3:1 a graphic needs on #E5E5E5),
+   and light Secondary/Muted are darker than the global ramp's so small text
+   still holds AA on the silver surfaces — the old Faint Ink was 3.41:1 on
+   light Paper. */
+
+:root:has(.app-shell) {
+  color-scheme: light;
+  --color-page:            #ffffff;
+  --color-surface-1:       #f5f5f5;
+  --color-surface-2:       #ededed;
+  --color-surface-sunken:  #eaeaea;
+  --color-text-primary:    #000000;
+  --color-text-secondary:  #404040;
+  --color-text-muted:      #595959;
+  --color-border:          rgba(0, 0, 0, 0.12);
+  --color-gridline:        #e0e0e0;
+  --color-baseline:        #c0c0c0;
+  --color-glow-neutral:    rgba(0, 0, 0, 0.05);
+  --color-dot:             rgba(0, 0, 0, 0.12);
+  --shadow-sm:             0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-md:             0 6px 24px rgba(0, 0, 0, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])):has(.app-shell) {
+    color-scheme: dark;
+    --color-page:            #000000;
+    --color-surface-1:       #171717;
+    --color-surface-2:       #262626;
+    --color-surface-sunken:  #0a0a0a;
+    --color-text-primary:    #ffffff;
+    --color-text-secondary:  #c0c0c0;
+    --color-text-muted:      #a3a3a3;
+    --color-border:          rgba(255, 255, 255, 0.12);
+    --color-gridline:        #2a2a2a;
+    --color-baseline:        #404040;
+  }
+}
+
+:root[data-theme="dark"]:has(.app-shell) {
+  color-scheme: dark;
+  --color-page:            #000000;
+  --color-surface-1:       #171717;
+  --color-surface-2:       #262626;
+  --color-surface-sunken:  #0a0a0a;
+  --color-text-primary:    #ffffff;
+  --color-text-secondary:  #c0c0c0;
+  --color-text-muted:      #a3a3a3;
+  --color-border:          rgba(255, 255, 255, 0.12);
+  --color-gridline:        #2a2a2a;
+  --color-baseline:        #404040;
+}

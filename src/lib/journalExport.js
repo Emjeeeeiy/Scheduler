@@ -47,16 +47,16 @@ ul,ol{padding-left:1.6em}
 ul[data-type="taskList"]{list-style:none;padding-left:.2em}
 ul[data-type="taskList"] li{display:flex;gap:.5em}
 ul[data-type="taskList"] li>div{flex:1;min-width:0}
-blockquote{margin:0 0 .7em;padding-left:1em;border-left:3px solid #c3c2b7;color:#52514e}
-code,pre{font-family:ui-monospace,"Cascadia Code",monospace;background:#f2f1ed;border-radius:4px}
+blockquote{margin:0 0 .7em;padding-left:1em;border-left:3px solid #C0C0C0;color:#404040}
+code,pre{font-family:ui-monospace,"Cascadia Code",monospace;background:#EDEDED;border-radius:4px}
 code{padding:.1em .3em}pre{padding:.7em .9em;overflow:auto}pre code{padding:0;background:none}
 table{border-collapse:collapse;width:100%;margin:0 0 .7em}
-th,td{border:1px solid #c3c2b7;padding:.35em .6em;text-align:left;vertical-align:top}
-th{background:#f2f1ed}
+th,td{border:1px solid #C0C0C0;padding:.35em .6em;text-align:left;vertical-align:top}
+th{background:#EDEDED}
 img,svg{max-width:100%;height:auto}
 figure{margin:1em 0}
 mark{border-radius:2px;color:inherit}
-hr{border:0;border-top:1px solid #c3c2b7;margin:1em 0}
+hr{border:0;border-top:1px solid #C0C0C0;margin:1em 0}
 `
 
 /** A complete, self-contained HTML page for a note. */

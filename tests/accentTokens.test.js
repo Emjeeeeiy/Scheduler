@@ -106,3 +106,46 @@ describe('the coral accent tokens', () => {
     }
   })
 })
+
+/* The signed-in pages carry a stricter neutral ramp scoped on
+ * `:root:has(.app-shell)` (tokens.css, at the end): pure white/black page,
+ * silver-gray secondary surfaces and text, coral unchanged. The public
+ * pages keep the global ramp above, so this reads the scoped blocks — and
+ * holds them to the same floors: coral as text at AA on the silver
+ * surfaces, coral as a line at 3:1 (the light Sunken step is the binding
+ * one — darker than #EAEAEA fails it), and every text step at AA on every
+ * surface it can sit on. */
+const scopedLight = declarations(blockAfter(':root:has(.app-shell) {'))
+const scopedDarkMedia = declarations(blockAfter(':root:where(:not([data-theme="light"])):has(.app-shell) {'))
+const scopedDarkToggle = declarations(blockAfter(':root[data-theme="dark"]:has(.app-shell) {'))
+
+const appLight = { ...light, ...scopedLight }
+const appDark = { ...light, ...darkToggle, ...scopedDarkToggle }
+
+describe('the in-app white/black + silver ramp', () => {
+  it('is pure white in light and pure black in dark, declared in both dark blocks', () => {
+    assert.equal(scopedLight['--color-page'].toLowerCase(), '#ffffff')
+    assert.equal(scopedDarkToggle['--color-page'].toLowerCase(), '#000000')
+    for (const name of ['--color-page', '--color-surface-1', '--color-surface-2', '--color-surface-sunken', '--color-text-primary', '--color-text-secondary', '--color-text-muted']) {
+      assert.ok(scopedDarkMedia[name], `${name} is missing from the scoped OS-dark block`)
+      assert.equal(scopedDarkMedia[name], scopedDarkToggle[name], `${name} differs between the scoped dark blocks`)
+    }
+  })
+
+  for (const [themeName, theme] of [['app light', appLight], ['app dark', appDark]]) {
+    it(`keeps coral as text and as a line readable on the silver surfaces (${themeName})`, () => {
+      for (const surface of ['--color-surface-1', '--color-surface-2', '--color-surface-sunken']) {
+        assert.ok(ratio(theme, '--color-accent-text', surface) >= 4.5, `accent-text on ${surface}`)
+        assert.ok(ratio(theme, '--color-accent-line', surface) >= 3, `accent-line on ${surface}`)
+      }
+    })
+
+    it(`keeps every text step at AA on every app surface (${themeName})`, () => {
+      for (const surface of ['--color-page', '--color-surface-1', '--color-surface-2', '--color-surface-sunken']) {
+        for (const text of ['--color-text-primary', '--color-text-secondary', '--color-text-muted']) {
+          assert.ok(ratio(theme, text, surface) >= 4.5, `${text} on ${surface}`)
+        }
+      }
+    })
+  }
+})

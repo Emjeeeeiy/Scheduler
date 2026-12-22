@@ -795,7 +795,7 @@
 /* Days from the neighbouring months: recessed, and hatched so they read as
    "not this month" at a glance rather than only on a surface step. The step
    alone was carrying it, and in dark that step is now Sunken (#0a0a0a) against
-   a page-flat card (#050505) — a difference too small to see. The hatch is
+   a page-flat card (#000000 inside the app) — a difference too small to see. The hatch is
    drawn in --color-gridline, the same ink the grid lines use, so it reads as more of
    the calendar's own structure rather than a new decorative texture.
 

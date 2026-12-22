@@ -318,22 +318,17 @@ describe('the day sidebar tabs', () => {
     return { id, title, tagId: null, durationMin: 60, priority: 'normal' }
   }
 
-  it("opens on the day's checklist, carrying its open count and the template count", () => {
+  it("opens on the day's checklist, with no count on either tab", () => {
     state.tasks = [task('1', 'Call the bank', TODAY), task('2', 'Done one', TODAY, { done: true })]
     state.templates = [template('t1', 'Standup'), template('t2', 'Review')]
     const { container } = day()
-    expect(sideTabs().map((tab) => tab.textContent)).toEqual(["Today's tasks1", 'Templates2'])
+    expect(sideTabs().map((tab) => tab.textContent)).toEqual(["Today's tasks", 'Templates'])
     expect(screen.getByRole('tab', { name: /^Today's tasks/ }).getAttribute('aria-selected')).toBe('true')
     expect(sidebar(container).dataset.side).toBe('today')
     // The heading the tab replaces is gone from both panes.
     expect(container.querySelector('.today-list .section-head')).toBeNull()
     expect(container.querySelector('.template-list .section-head')).toBeNull()
   });
-
-  it('shows no count for an empty list rather than a zero, on either tab', () => {
-    day()
-    expect(sideTabs().map((tab) => tab.textContent)).toEqual(["Today's tasks", 'Templates'])
-  })
 
   it('switches panes from the tab row, and points each tab at its pane', () => {
     const { container } = day()
