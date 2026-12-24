@@ -385,6 +385,10 @@ function AppShell() {
   const [todoOpen, setTodoOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
+  // Where the floating Ask AI button was when it opened the chat, so the
+  // panel can expand out of it (AiChatModal's FLIP); cleared on close and
+  // untouched by the palette/centre-+ entries, which open without it.
+  const [aiOrigin, setAiOrigin] = useState(null)
   // The bottom bar's centre + (phones): the sheet of things to start.
   const [createOpen, setCreateOpen] = useState(false)
   // What the Journal should do the moment it is showing ('new' = start a note).
@@ -1292,7 +1296,15 @@ function AppShell() {
           onClose={() => setPaletteOpen(false)}
         />
       )}
-      {aiOpen && <AiChatModal onClose={() => setAiOpen(false)} />}
+      {aiOpen && (
+        <AiChatModal
+          expandFrom={aiOrigin}
+          onClose={() => {
+            setAiOpen(false)
+            setAiOrigin(null)
+          }}
+        />
+      )}
       {createOpen && (
         <CreateSheet
           onClose={() => setCreateOpen(false)}
@@ -1313,6 +1325,33 @@ function AppShell() {
           onAskAi={() => setAiOpen(true)}
           emailVerified={emailVerified}
         />
+      )}
+      {/* The floating Ask AI (styles in shell.css, lifted clear of the tab
+          bar at ≤900px in toggles-responsive.css): in the corner of the
+          Dashboard, Schedule, Focus and Journal pages at every width — not
+          Settings, whose pinned bars it would sit over — and not rendered
+          at all while a dialog is up, the same `modalOpen` the shortcuts
+          respect, so it never sits under a sheet competing with it. Opens
+          the same chat the palette and the centre + open, expanding out of
+          this button (AiChatModal FLIPs from the rect captured here). */}
+      {!modalOpen &&
+        settings.askAiButton !== false &&
+        (view === 'dashboard' ||
+          view === 'focus' ||
+          view === 'journal' ||
+          SCHEDULE_VIEWS.includes(view)) && (
+        <button
+          type="button"
+          className="ask-ai-fab"
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            setAiOrigin({ left: rect.left, top: rect.top, width: rect.width, height: rect.height })
+            setAiOpen(true)
+          }}
+        >
+          <BulbIcon className="ask-ai-fab__icon" />
+          <span>Ask AI</span>
+        </button>
       )}
     </div>
   )

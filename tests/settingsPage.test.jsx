@@ -6,6 +6,8 @@
  * to keep the key to itself — that is the last describe.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -71,6 +73,7 @@ vi.mock('../src/state/SettingsContext.jsx', async (importOriginal) => {
     useSettings: () => ({
       settings: {
         weekStartsOn: 1,
+        askAiButton: true,
         landingView: 'dashboard',
         notificationLeadMin: 60,
         workingHours: null,
@@ -173,7 +176,7 @@ describe('the page', () => {
 
 describe('what each category holds', () => {
   it.each([
-    ['general', ['Landing view', 'Week starts on', 'Working hours']],
+    ['general', ['Landing view', 'Week starts on', 'Ask AI button', 'Working hours']],
     ['appearance', ['Theme']],
     ['account', ['Photo', 'Sign-in', 'Delete account']],
     ['tags', ['Your tags', 'New tag']],
@@ -194,7 +197,7 @@ describe('what each category holds', () => {
     h.install = { canInstall: true, installed: false }
     h.templates = [{ id: 't1', title: 'Weekly review', durationMin: 30 }]
     render(<SettingsView section="general" />)
-    expect(rowTitles()).toEqual(['Landing view', 'Week starts on', 'Working hours', 'Templates', 'Install'])
+    expect(rowTitles()).toEqual(['Landing view', 'Week starts on', 'Ask AI button', 'Working hours', 'Templates', 'Install'])
     expect(screen.getByText(/Weekly review/)).toBeTruthy()
   })
 
@@ -236,6 +239,9 @@ describe('what each category holds', () => {
     expect(h.updateSetting).toHaveBeenCalledWith('weekStartsOn', 0)
     fireEvent.change(screen.getByRole('combobox', { name: 'Landing view' }), { target: { value: 'week' } })
     expect(h.updateSetting).toHaveBeenCalledWith('landingView', 'week')
+    expect(screen.getByRole('button', { name: 'Show' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(h.updateSetting).toHaveBeenCalledWith('askAiButton', false)
 
     rerender(<SettingsView section="appearance" />)
     fireEvent.click(screen.getByRole('button', { name: 'Light' }))
@@ -244,6 +250,14 @@ describe('what each category holds', () => {
     rerender(<SettingsView section="notifications" />)
     fireEvent.click(screen.getByRole('button', { name: '30m' }))
     expect(h.updateSetting).toHaveBeenCalledWith('notificationLeadMin', 30)
+  })
+
+  it('draws the Ask AI button row only at phone widths', () => {
+    const css = readFileSync(resolve('src/styles/settings.css'), 'utf8')
+    const general = readFileSync(resolve('src/components/settings/GeneralSection.jsx'), 'utf8')
+    expect(general).toContain('phoneOnly')
+    expect(css).toMatch(/\.settings-row--phone-only \{\s*display: none/)
+    expect(css).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.settings-row--phone-only \{\s*display: grid/)
   })
 })
 

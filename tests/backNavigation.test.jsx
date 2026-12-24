@@ -15,6 +15,8 @@
  * (journalSurface.test.jsx) and the Settings sub-screen (settingsPage.test.jsx).
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../src/firebase.js', () => ({
@@ -53,13 +55,17 @@ vi.mock('../src/state/ScheduleContext.jsx', () => ({
   }),
 }))
 
-const { landingView } = vi.hoisted(() => ({ landingView: { current: 'dashboard' } }))
+const { landingView, askAiButton } = vi.hoisted(() => ({
+  landingView: { current: 'dashboard' },
+  askAiButton: { current: true },
+}))
 
 vi.mock('../src/state/SettingsContext.jsx', () => ({
   SettingsProvider: ({ children }) => <>{children}</>,
   useSettings: () => ({
     settings: {
       weekStartsOn: 1,
+      askAiButton: askAiButton.current,
       landingView: landingView.current,
       shortcuts: { newTask: 'n', newEvent: 'e', jumpToday: 't', dayNote: 'j' },
       workingHours: null,
@@ -125,6 +131,7 @@ const paletteIsOpen = () => screen.queryByLabelText('Command palette search') !=
 beforeEach(async () => {
   localStorage.clear()
   landingView.current = 'dashboard'
+  askAiButton.current = true
   await loadApp()
 })
 
@@ -324,5 +331,60 @@ describe('The + in the bottom bar', () => {
     fireEvent.click(screen.getByText('Ask AI'))
     expect(sheet()).toBeNull()
     expect(screen.getByRole('dialog', { name: 'Ask AI' })).toBeTruthy()
+  })
+
+  it('the floating Ask AI button opens the chat, and is gone while it is up', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }))
+    expect(screen.getByRole('dialog', { name: 'Ask AI' })).toBeTruthy()
+    // Not rendered under the open chat, so its name never competes with the
+    // sheet's own Ask AI row (covered by the test above) or the dialog.
+    expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull()
+  })
+
+  it('is hidden everywhere when the Ask AI button setting is off', () => {
+    askAiButton.current = false
+    open()
+    expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull()
+  })
+
+  it('is only on Dashboard, Schedule, Focus and Journal — not Settings', () => {
+    open()
+    expect(screen.getByRole('button', { name: 'Ask AI' })).toBeTruthy()
+    fireEvent.click(screen.getByTitle('Settings'))
+    expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull()
+    fireEvent.click(screen.getByTitle('Dashboard'))
+    expect(screen.getByRole('button', { name: 'Ask AI' })).toBeTruthy()
+  })
+
+  // Regression, twice over: FocusMode is always mounted (hidden) so a
+  // round keeps counting, and a `:has(.focus-page…)` rule for the button
+  // matched on every page and hid it at phone widths everywhere. The
+  // button therefore has no Focus-specific rule at all — Focus's
+  // Start/Reset sit in flow under the timer instead of in a pinned bar —
+  // so the button keeps the same place on that page as on every other.
+  it('keeps the Ask AI button in the same place on Focus', () => {
+    const responsive = readFileSync(resolve('src/styles/toggles-responsive.css'), 'utf8')
+    const focus = readFileSync(resolve('src/styles/focus.css'), 'utf8')
+    expect(responsive).not.toContain('.focus-page')
+    expect(focus).not.toContain('position: fixed')
+    // A box, not a pill: the button radius, never the full-round one.
+    const shell = readFileSync(resolve('src/styles/shell.css'), 'utf8')
+    expect(shell).not.toMatch(/\.ask-ai-fab \{[^}]*border-radius: 999px/)
+    expect(shell).toMatch(/\.ask-ai-fab \{[^}]*border-radius: var\(--radius-sm\)/)
+  })
+
+  it('the Trends range switch is silver-gray, not Ink Invert', () => {
+    const dashboard = readFileSync(resolve('src/styles/dashboard.css'), 'utf8')
+    expect(dashboard).toMatch(/\.trends__head \.filter-chip--on,[^}]*background: var\(--color-baseline\)/)
+    expect(dashboard).not.toMatch(/\.trends__head \.filter-chip--on,[^}]*background: var\(--color-text-primary\)/)
+  })
+
+  it('glows bright yellow on the icon — not the button — on hover', () => {
+    const shell = readFileSync(resolve('src/styles/shell.css'), 'utf8')
+    expect(shell).toMatch(
+      /\.ask-ai-fab:hover \.ask-ai-fab__icon,[^}]*filter: drop-shadow\(0 0 7px rgba\(255, 214, 10, 0\.95\)\)/,
+    )
+    expect(shell).not.toContain('0 0 18px 2px rgba(255, 214, 10')
   })
 })

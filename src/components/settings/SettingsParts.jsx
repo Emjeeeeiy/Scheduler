@@ -8,10 +8,13 @@
     width, instead of being squeezed into the right-hand column. `below` is for
     what the control reports or caveats (a status, a "blocked in your browser"),
     set under the row at its full width rather than inside the control column.
-    `danger` marks the one setting that cannot be undone. */
-export function Row({ title, hint, children, below, wide = false, danger = false }) {
+    `danger` marks the one setting that cannot be undone. `phoneOnly` draws
+    the row only at phone widths, for a setting about phone-only chrome. */
+export function Row({ title, hint, children, below, wide = false, danger = false, phoneOnly = false }) {
   return (
-    <div className={`settings-row${wide ? ' settings-row--wide' : ''}`}>
+    <div
+      className={`settings-row${wide ? ' settings-row--wide' : ''}${phoneOnly ? ' settings-row--phone-only' : ''}`}
+    >
       <div className="settings-row__text">
         <h4 className={`settings-row__title${danger ? ' settings-row__title--danger' : ''}`}>{title}</h4>
         {hint && <p className="field__hint">{hint}</p>}

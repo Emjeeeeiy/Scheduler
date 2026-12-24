@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAuth } from '../../state/AuthContext.jsx'
 import { useSchedule } from '../../state/ScheduleContext.jsx'
 import { useToast } from '../../state/ToastContext.jsx'
@@ -170,7 +170,7 @@ function Mark({ large = false }) {
     focus trap, initial focus, Escape, and body scroll lock on its own — see
     useModalA11y.js's own comment on why onClose is read through a ref
     rather than depended on directly. Nothing here duplicates any of that. */
-export function AiChatModal({ onClose }) {
+export function AiChatModal({ onClose, expandFrom = null }) {
   const { addTask, updateTask, removeTask, restoreItem, tags, tasks, tasksOn, eventsOn } = useSchedule()
   const { pushError } = useToast()
   // The AI route only serves confirmed addresses (api/_lib/auth.js).
@@ -185,6 +185,44 @@ export function AiChatModal({ onClose }) {
   // the dialog opens on its first focusable control instead of leaving focus
   // behind in the page underneath.
   useModalA11y(panelRef, { onClose, initialFocusRef: emailVerified ? inputRef : undefined })
+
+  /* Opened from the floating Ask AI button, the panel expands out of the
+     button itself: a FLIP from the rect captured on click to the panel's
+     own layout box. Layout offsets (not getBoundingClientRect) so the
+     phone sheet's rise transform cannot skew the maths. Only the button
+     passes `expandFrom`; the palette and the centre + open with the plain
+     entrance. Skipped entirely under reduced motion, where the sheet-rise
+     is already off. */
+  useLayoutEffect(() => {
+    if (!expandFrom) return undefined
+    const panel = panelRef.current
+    if (!panel || typeof panel.animate !== 'function') return undefined
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = panel
+    if (!offsetWidth || !offsetHeight || !expandFrom.width || !expandFrom.height) return undefined
+    const dx = expandFrom.left - offsetLeft
+    const dy = expandFrom.top - offsetTop
+    const previousOrigin = panel.style.transformOrigin
+    panel.style.transformOrigin = '0 0'
+    const animation = panel.animate(
+      [
+        {
+          transform: `translate(${dx}px, ${dy}px) scale(${expandFrom.width / offsetWidth}, ${expandFrom.height / offsetHeight})`,
+          opacity: 0.35,
+        },
+        { transform: 'none', opacity: 1 },
+      ],
+      { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    )
+    const restore = () => {
+      panel.style.transformOrigin = previousOrigin
+    }
+    animation.onfinish = restore
+    return () => {
+      animation.cancel()
+      restore()
+    }
+  }, [expandFrom])
 
   const [messages, setMessages] = useState([])
   const [draft, setDraft] = useState('')

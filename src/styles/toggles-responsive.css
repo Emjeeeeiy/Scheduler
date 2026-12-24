@@ -300,6 +300,22 @@
     height: 22px;
   }
 
+  /* The floating Ask AI button (shell.css draws it, visible at every
+     width): on a phone it lifts clear of the tab bar by that bar's own
+     height token plus the home indicator, in the bottom-right thumb
+     corner. */
+  .ask-ai-fab {
+    right: 16px;
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
+  }
+
+  /* No Focus-specific rule for the button, deliberately: that view's
+     timer never unmounts (it stays mounted, hidden off-screen, so a round
+     keeps counting), so any `:has()` on it would match on every page. Its
+     Start/Reset controls sit in flow under the timer instead (focus.css),
+     which keeps this corner — and the button's place in it — the same on
+     that page as on every other. */
+
   /* The tab row that swaps a page's panes (PaneTabs.jsx): the Schedule switcher's
      own segmented look, equal columns, 40px tall so a thumb finds each. The count
      pill beside a label is the only other thing in it. */

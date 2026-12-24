@@ -353,25 +353,14 @@
     margin-bottom: 6px;
   }
 
-  /* Start / Pause and Reset sit in a bar fixed just above the bottom tab bar —
-     where a thumb already is — rather than wherever the clock happens to leave
-     them. It is chrome at rest, so a hairline and no shadow. It belongs to the
-     timer's pane (the stats pane has no timer to control), and the page keeps room
-     under its last band so nothing ends up behind it. */
-  .focus__controls {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
-    z-index: 25;
-    padding: 10px var(--focus-gutter);
-    background: var(--color-page);
-    border-top: 1px solid var(--color-border);
-  }
-
-  .focus-page[data-pane='timer'] {
-    padding-bottom: 72px;
-  }
+  /* Start / Pause and Reset stay where the desktop puts them: in flow,
+     under the readout, at every width. They were once pinned in a bar
+     fixed just above the bottom tab bar where a thumb already is, but that
+     bar owned the bottom-right corner on this page alone and forced the
+     floating Ask AI button to shift or hide here — in flow, the button
+     keeps the same place on this page as on every other, and no room has
+     to be reserved under the last band for a bar that is not there. At
+     ≤640px the controls go full-width in this same spot (below). */
 }
 
 @media (max-width: 640px) {

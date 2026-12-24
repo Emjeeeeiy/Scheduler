@@ -175,6 +175,13 @@
   gap: 12px;
 }
 
+/* A setting about phone-only chrome (the floating Ask AI button's
+   Show/Hide): not drawn above 900px at all, restored by the phone block
+   below. The row and its hairline leave with it — no empty band. */
+.settings-row--phone-only {
+  display: none;
+}
+
 /* Name-versus-detail (DESIGN.md): the setting's name in the item weight and
    primary ink, the sentence about it in body weight and muted ink. */
 .settings-row__title {
@@ -507,6 +514,10 @@
     align-items: start;
     gap: 12px;
     padding: 18px var(--settings-gutter);
+  }
+
+  .settings-row--phone-only {
+    display: grid;
   }
 
   .settings-panel__rows > .settings-row {

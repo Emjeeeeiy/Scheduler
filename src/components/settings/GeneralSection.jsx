@@ -11,6 +11,11 @@ const WEEK_START_OPTIONS = [
   { value: 1, label: 'Monday' },
 ]
 
+const ASK_AI_BUTTON_OPTIONS = [
+  { value: true, label: 'Show' },
+  { value: false, label: 'Hide' },
+]
+
 const LANDING_VIEW_OPTIONS = [
   { value: 'dashboard', label: 'Dashboard' },
   { value: 'today', label: 'Day' },
@@ -67,6 +72,29 @@ export function GeneralSection() {
               {option.label}
             </button>
           ))}
+        </div>
+      </Row>
+
+      <Row
+        phoneOnly
+        title="Ask AI button"
+        hint="The floating button in the corner of the Dashboard, Schedule, Focus and Journal pages. This device only."
+      >
+        <div className="filter-row" role="group" aria-label="Ask AI button">
+          {ASK_AI_BUTTON_OPTIONS.map((option) => {
+            const on = (settings.askAiButton !== false) === option.value
+            return (
+              <button
+                key={option.label}
+                type="button"
+                className={`filter-chip${on ? ' filter-chip--on' : ''}`}
+                aria-pressed={on}
+                onClick={() => updateSetting('askAiButton', option.value)}
+              >
+                {option.label}
+              </button>
+            )
+          })}
         </div>
       </Row>
 

@@ -615,6 +615,39 @@ describe('the chat layout', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(container.querySelector('.modal.modal--sheet > .modal__panel.ai-chat')).toBeTruthy()
   })
+
+  it('expands out of the floating button when opened from it', () => {
+    // jsdom has no layout and no WAAPI: say the panel sits at (100, 50) at
+    // 640x720 and record the animation the effect starts, rather than run it.
+    const animate = vi.fn(() => ({ cancel: vi.fn() }))
+    const restore = []
+    for (const [prop, value] of [
+      ['animate', animate],
+      ['offsetLeft', 100],
+      ['offsetTop', 50],
+      ['offsetWidth', 640],
+      ['offsetHeight', 720],
+    ]) {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop)
+      restore.push(() => {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, prop, descriptor)
+        else delete HTMLElement.prototype[prop]
+      })
+      Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, value })
+    }
+    try {
+      render(<AiChatModal onClose={() => {}} expandFrom={{ left: 880, top: 620, width: 128, height: 48 }} />)
+      expect(animate).toHaveBeenCalledTimes(1)
+      const [keyframes, options] = animate.mock.calls[0]
+      // From the button's rect (880,620 @128x48) to the panel's layout box:
+      // translate by the delta, scaled into place from the top-left.
+      expect(keyframes[0].transform).toBe('translate(780px, 570px) scale(0.2, 0.06666666666666667)')
+      expect(keyframes[1].transform).toBe('none')
+      expect(options.duration).toBe(340)
+    } finally {
+      restore.forEach((fn) => fn())
+    }
+  })
 })
 
 /* What the reply says it did. The one-line "Done — created 2." gave no day, time

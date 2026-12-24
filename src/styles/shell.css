@@ -76,6 +76,60 @@
   display: none;
 }
 
+/* The floating Ask AI button: fixed in the bottom-right corner of the
+   signed-in app at every width, so there is no window size at which a
+   signed-in user cannot find it (toggles-responsive.css lifts it clear of
+   the tab bar at ≤900px). Its fill is
+   the theme's ink inverted — Ink fill, Paper label — so it is black in
+   light and white in dark with no theme branch, and it carries the
+   floating shadow because it genuinely floats over scrolling content.
+   Below the modal tier (z-50), so a sheet that opens over the page covers
+   it rather than competing with it. Hover steps it toward the page
+   colour, the same background step every other fill makes. */
+.ask-ai-fab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 30;
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-text-primary);
+  color: var(--color-page);
+  font-size: var(--text-item);
+  font-weight: var(--font-weight-item);
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+  transition: background 120ms ease;
+}
+
+.ask-ai-fab:hover,
+.ask-ai-fab:focus-visible {
+  background: color-mix(in srgb, var(--color-text-primary) 88%, var(--color-page));
+}
+
+.ask-ai-fab__icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  transition: filter 200ms ease;
+}
+
+/* On hover (and keyboard focus) the bulb itself carries a single
+   bright-yellow glow — one drop-shadow following the glyph, while the
+   button's own floating shadow above stays exactly as it was. The yellow
+   is a deliberate one-off, not a token and not a second accent: nothing
+   else in the app takes this hue, and the button's fill stays the theme's
+   ink. */
+.ask-ai-fab:hover .ask-ai-fab__icon,
+.ask-ai-fab:focus-visible .ask-ai-fab__icon {
+  filter: drop-shadow(0 0 7px rgba(255, 214, 10, 0.95));
+}
+
 .sidebar__link {
   display: flex;
   align-items: center;

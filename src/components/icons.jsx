@@ -525,8 +525,11 @@ export function CoffeeIcon(props) {
 export function BulbIcon(props) {
   return (
     <Icon {...props}>
-      <path d="M9 18h6M10 21h4" />
-      <path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9v.2h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3Z" />
+      <path className="ic-bulb-base" d="M9 18h6M10 21h4" />
+      <path
+        className="ic-bulb-body"
+        d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9v.2h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3Z"
+      />
     </Icon>
   )
 }

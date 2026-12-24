@@ -28,7 +28,8 @@
   .sidebar__icon,
   .sidebar__create-icon,
   .sidebar__new-task .button-icon,
-  .notif__trigger svg {
+  .notif__trigger svg,
+  .ask-ai-fab__icon {
     overflow: visible;
   }
 
@@ -54,6 +55,12 @@
   .ic-bell {
     /* The top of the bell: it hangs from there. */
     transform-origin: 12px 3px;
+  }
+
+  .ic-bulb-body {
+    /* Where the bulb meets its base, so a pulse grows it from the screw
+       threads up rather than from its centre. */
+    transform-origin: 12px 18px;
   }
 
   /* --- staggers: set once, read by every animation below as `--ic-delay` ------ */
@@ -345,5 +352,30 @@
   .notif__trigger--unread svg {
     transform-origin: 50% 20%;
     animation: ic-bell-ring 900ms ease-in-out 600ms 1;
+  }
+
+  /* --- Ask AI: the bulb breathes -------------------------------------------
+     The one shell icon that moves unprompted, and only inside the floating
+     Ask AI button: that button's home ground is a touch screen, which has
+     no hover or focus to trigger the one-shot motions above, so its bulb
+     pulses gently and continuously instead — growing a few percent from
+     its base and settling back, base staying put. Amplitude is kept small
+     enough to read as alive rather than as a spinner; under `reduce` this
+     whole file is inert and the button is the static glyph. */
+  .ask-ai-fab .ic-bulb-body {
+    animation: ic-bulb-breathe 3000ms ease-in-out infinite;
+  }
+
+  @keyframes ic-bulb-breathe {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    45% {
+      transform: scale(1.08);
+    }
+    65% {
+      transform: scale(1.03);
+    }
   }
 }
