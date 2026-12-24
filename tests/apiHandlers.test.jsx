@@ -559,7 +559,13 @@ describe('ai-schedule', () => {
 
     it('clips a reply that runs on', async () => {
       const body = await talk({ status: 'reply', reply: 'x'.repeat(5000), items: [] })
-      expect([...body.reply]).toHaveLength(1200)
+      expect([...body.reply]).toHaveLength(2400)
+    })
+
+    it('passes how-to instructions through as talk, changing nothing', async () => {
+      const reply = 'Open Settings, then General.\n1. Choose Hide.\n2. Done.'
+      const body = await talk({ status: 'reply', reply, items: [validCreate] })
+      expect(body).toEqual({ status: 'reply', reply, items: [], skipped: 0 })
     })
 
     it.each([['blank', '   '], ['missing', undefined], ['not text', 42], ['null', null]])(
@@ -1011,6 +1017,16 @@ describe('ai-schedule', () => {
       expect(schema.properties.reply).toEqual({ type: 'string' })
       expect(schema.required).toEqual(['status', 'reply', 'items'])
       expect(schema.properties.question).toBeUndefined()
+    })
+
+    it('teaches the app itself, so how-to questions get instructions', async () => {
+      await promptFor(base)
+      const { systemInstruction } = generateJson.mock.calls[0][0]
+      expect(systemInstruction).toMatch(/APP GUIDE/)
+      expect(systemInstruction).toMatch(/Settings → General/)
+      expect(systemInstruction).toMatch(/never invent a view, button, setting or shortcut/)
+      expect(systemInstruction).toMatch(/Cadence itself/)
+      expect(systemInstruction).toMatch(/Plan it/)
     })
 
     it('tells the model to suggest rather than ask back when someone wants ideas, and to stay a friend', async () => {

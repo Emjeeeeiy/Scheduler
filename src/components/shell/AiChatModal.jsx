@@ -645,8 +645,8 @@ export function AiChatModal({ onClose, expandFrom = null }) {
               <h3 className="ai-chat__greeting">{greetingFor(now.min, firstName)}</h3>
               {emailVerified ? (
                 <p className="ai-chat__sub">
-                  Ask me to add, move or clear tasks — or for ideas when you're stuck. I'll check before deleting
-                  anything.
+                  Ask me to add, move or clear tasks, to explain how anything in Cadence works — or for ideas when
+                  you're stuck. I'll check before deleting anything.
                 </p>
               ) : (
                 /* In place of the sentence above, and in a warning's clothes

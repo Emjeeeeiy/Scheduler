@@ -488,7 +488,9 @@ describe('the chat layout', () => {
     expect(screen.getByRole('dialog', { name: 'Ask AI' })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 3, name: 'Good evening' })).toBeTruthy()
     expect(
-      screen.getByText(/Ask me to add, move or clear tasks — or for ideas when you're stuck\. I'll check before deleting anything\./),
+      screen.getByText(
+        /Ask me to add, move or clear tasks, to explain how anything in Cadence works — or for ideas when you're stuck\. I'll check before deleting anything\./,
+      ),
     ).toBeTruthy()
     const examples = within(screen.getByRole('list', { name: 'Examples' })).getAllByRole('button')
     expect(examples.map((el) => el.textContent)).toEqual(['What should I do today?', 'Gym Monday 7am', 'Move dentist to 4pm'])
