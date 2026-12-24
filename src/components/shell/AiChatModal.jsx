@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAuth } from '../../state/AuthContext.jsx'
 import { useSchedule } from '../../state/ScheduleContext.jsx'
+import { useSettings } from '../../state/SettingsContext.jsx'
 import { useToast } from '../../state/ToastContext.jsx'
 import { useModalA11y } from '../../lib/useModalA11y.js'
 import { useNow } from '../../lib/useNow.js'
-import { addDays, MINUTES_PER_DAY } from '@cadence/shared/date.js'
+import { addDays, formatDayLabel, MINUTES_PER_DAY } from '@cadence/shared/date.js'
 import { freeSlots } from '@cadence/shared/slots.js'
+import { summarizePeriod } from '@cadence/shared/stats.js'
 import { aiScheduleAi } from '../../lib/aiClient.js'
 import { AI_DISCLOSURE } from '../../lib/aiDisclosure.js'
 import { ArrowUpIcon, ClockIcon, CloseIcon, WarningIcon } from '../icons.jsx'
@@ -170,9 +172,129 @@ function Mark({ large = false }) {
     focus trap, initial focus, Escape, and body scroll lock on its own — see
     useModalA11y.js's own comment on why onClose is read through a ref
     rather than depended on directly. Nothing here duplicates any of that. */
+const SUMMARY_MODE_LABELS = {
+  today: 'Today',
+  'this-week': 'This week',
+  'last-week': 'Last week',
+  'next-week': 'Next week',
+  'this-month': 'This month',
+  'last-month': 'Last month',
+  'next-month': 'Next month',
+}
+
+const summaryHours = (min) => {
+  const hours = Math.round((min / 60) * 10) / 10
+  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`
+}
+
+function summaryClockTime(min) {
+  const h24 = Math.floor(min / 60)
+  const suffix = h24 >= 12 ? 'PM' : 'AM'
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12
+  const m = String(min % 60).padStart(2, '0')
+  return m === '00' ? `${h12} ${suffix}` : `${h12}:${m} ${suffix}`
+}
+
+/** A period's report, computed on the device (summarizePeriod in shared
+    stats) when the route names the period: figures first, events in their
+    own section underneath, and the template takeaway last. Read-only — a
+    summary changes nothing, so there is no Undo and nothing to confirm. */
+function SummaryPanel({ summary }) {
+  const { total, previous, delta, byTag, busiestDay, overdueCount, freeMin, events, direction, mode, takeaway } =
+    summary
+  const range = `${formatDayLabel(summary.from)} – ${formatDayLabel(summary.to)}`
+  const heading = SUMMARY_MODE_LABELS[mode] ? `${SUMMARY_MODE_LABELS[mode]} · ${range}` : range
+  const tasksWord = (n) => (n === 1 ? 'task' : 'tasks')
+  const rows = []
+  if (total.count > 0 || events.count > 0) {
+    rows.push({ label: 'Planned', value: `${total.count} ${tasksWord(total.count)} · ${summaryHours(total.plannedMin)}` })
+  }
+  if (direction !== 'future' && total.count > 0) {
+    rows.push({
+      label: 'Completed',
+      value: `${total.doneCount} ${tasksWord(total.doneCount)} · ${summaryHours(total.completedMin)} done`,
+    })
+    const pct = total.completionRate === null ? null : `${Math.round(total.completionRate * 100)}%`
+    if (pct) {
+      const deltaText =
+        previous.count > 0 && delta.completionPoints
+          ? ` (${delta.completionPoints > 0 ? '+' : ''}${delta.completionPoints} pts vs previous)`
+          : ''
+      rows.push({ label: 'Completion', value: `${pct}${deltaText}` })
+    }
+  }
+  if (total.count > 0) {
+    rows.push({ label: 'Still open', value: `${total.openCount} ${tasksWord(total.openCount)}` })
+  }
+  if (busiestDay) {
+    rows.push({
+      label: 'Fullest day',
+      value: `${formatDayLabel(busiestDay.key)} · ${summaryHours(busiestDay.plannedMin)} planned`,
+    })
+  }
+  if (freeMin > 0) rows.push({ label: 'Free time', value: `${summaryHours(freeMin)} between 7 AM and 10 PM` })
+  if (overdueCount > 0) {
+    rows.push({ label: 'Still open from the past', value: `${overdueCount} ${tasksWord(overdueCount)}` })
+  }
+
+  return (
+    <div className="ai-chat__summary" aria-label={`Summary: ${heading}`}>
+      <p className="ai-chat__summary-head">{heading}</p>
+      {rows.length === 0 && events.count === 0 ? (
+        <p className="ai-chat__summary-empty">Nothing scheduled in this period.</p>
+      ) : (
+        <>
+          {rows.map((row) => (
+            <p key={row.label} className="ai-chat__summary-row">
+              <span className="ai-chat__summary-label">{row.label}</span>
+              <span className="ai-chat__summary-value">{row.value}</span>
+            </p>
+          ))}
+          {byTag.length > 0 && (
+            <div className="ai-chat__summary-tags">
+              {byTag.map((row) => (
+                <p key={row.id} className="ai-chat__summary-row">
+                  <span className="ai-chat__summary-label ai-chat__summary-tagname">
+                    <TagGlyph tag={row.tag} className="ai-chat__change-dot" />
+                    {row.tag.name}
+                  </span>
+                  <span className="ai-chat__summary-value">
+                    {summaryHours(row.plannedMin)} planned
+                    {row.completedMin > 0 ? ` · ${summaryHours(row.completedMin)} done` : ''}
+                  </span>
+                </p>
+              ))}
+            </div>
+          )}
+          {events.count > 0 && (
+            <div className="ai-chat__summary-events">
+              <p className="ai-chat__summary-subhead">Events ({events.count})</p>
+              {events.list.map((event, i) => (
+                // eslint-disable-next-line react/no-array-index-key
+                <p key={i} className="ai-chat__summary-row">
+                  <span className="ai-chat__summary-label">{event.title}</span>
+                  <span className="ai-chat__summary-value">
+                    {event.startDate ? formatDayLabel(event.startDate) : ''}
+                    {event.startMin != null ? ` · ${summaryClockTime(event.startMin)}` : ' · All day'}
+                  </span>
+                </p>
+              ))}
+              {events.count > events.list.length && (
+                <p className="ai-chat__summary-more">…and {events.count - events.list.length} more</p>
+              )}
+            </div>
+          )}
+        </>
+      )}
+      <p className="ai-chat__summary-takeaway">{takeaway}</p>
+    </div>
+  )
+}
+
 export function AiChatModal({ onClose, expandFrom = null }) {
   const { addTask, updateTask, removeTask, restoreItem, tags, tasks, tasksOn, eventsOn } = useSchedule()
   const { pushError } = useToast()
+  const { settings } = useSettings()
   // The AI route only serves confirmed addresses (api/_lib/auth.js).
   const { emailVerified, user } = useAuth()
   // Only this one word of the account's name is ever sent, to greet someone by.
@@ -505,6 +627,7 @@ export function AiChatModal({ onClose, expandFrom = null }) {
         firstName,
         today: now.key,
         nowMin: now.min,
+        weekStartsOn: settings.weekStartsOn,
         tags: tags.map((t) => ({ id: t.id, name: t.name })),
         slots: buildWeekSlots(),
         history: buildHistory(),
@@ -535,6 +658,31 @@ export function AiChatModal({ onClose, expandFrom = null }) {
           rows,
           added: [],
           context: [intro, ideasContext(rows)].join('\n'),
+        })
+        return
+      }
+
+      if (
+        result.status === 'summarize' &&
+        result.summary &&
+        typeof result.summary.from === 'string' &&
+        typeof result.summary.to === 'string'
+      ) {
+        // The route named the period; the figures are computed here from the
+        // real schedule (summarizePeriod), so the panel is exact whatever
+        // the model said — its reply is only the introduction above it.
+        const panel = summarizePeriod({
+          from: result.summary.from,
+          to: result.summary.to,
+          tasksOn,
+          eventsOn,
+          tags,
+          today: now.key,
+        })
+        const intro = text || 'Here is your summary.'
+        say('assistant', intro, {
+          summary: { ...panel, mode: result.summary.mode },
+          context: [intro, panel.takeaway].join('\n'),
         })
         return
       }
@@ -694,6 +842,7 @@ export function AiChatModal({ onClose, expandFrom = null }) {
                   <div className="ai-chat__body">
                     <p className="ai-chat__text">{m.content}</p>
                     {m.rows?.length > 0 && !m.suggestions && <ChangeList rows={m.rows} undone={m.undone} />}
+                    {m.summary && <SummaryPanel summary={m.summary} />}
                     {m.suggestions && (
                       <>
                         <ChangeList

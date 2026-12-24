@@ -56,6 +56,11 @@
  *             friendly sentence, or null when the model gave none usable.
  *   'suggest' { reply, items, skipped: 0 } — ideas, never applied until tapped.
  *             Only 'create' items, at most MAX_SUGGESTIONS.
+ *   'summarize' { reply, summary: { from, to, mode }, items: [], skipped: 0 }
+ *             — the model only named the period; the client computes the
+ *             report itself from the real schedule, so `reply` carries no
+ *             figures. Ranges are resolved here (presets against the
+ *             client's week start), never trusted from the model.
  * `reply` is plain text (no markdown), at most MAX_REPLY_LEN characters, and is
  * never empty for 'reply' or 'suggest'. An item is
  * { action: 'create', title, date, startMin, durationMin, tagId, notes,
@@ -78,6 +83,7 @@ import {
   readHistory,
   readMessages,
   readSlots,
+  readWeekStartsOn,
   readTags,
   readText,
 } from './_lib/aiInput.js'
@@ -136,6 +142,7 @@ Decide, for THIS turn only, exactly one status:
 - "reply": just talk. A greeting, thanks, a question about their tasks or free time, planning advice, light chat, or a question about Cadence itself (how to do something, where a setting lives, what a view or shortcut does — answer from the APP GUIDE below with short steps, and change nothing) — or, only when a request to change something is too vague to act on (not merely missing a date or time, since a task can honestly stay undated when someone means "sometime, no rush"), or refers to an existing task ambiguously (more than one open task plausibly matches and you cannot honestly tell which they mean), ONE short, specific question. Return no items.
 - "act": they clearly asked to create, update or remove at least one task. Return those items, and a reply of one short, friendly sentence about what you did. The app lists every detail underneath, so do not repeat titles and times in a list. If they also asked how something in Cadence works, add the brief instruction from the guide after that sentence.
 - "suggest": they want ideas or are stuck — "what should I do today", "give me suggestions", "anything you suggest", "you choose", "give me a list", or a shrug in answer to your own offer of ideas. NEVER answer such a message with a question: they are asking you to decide. Return 3 to 5 distinct, concrete "create" items (never update or remove), and a reply of one short sentence introducing them. Base them on how they actually spend their time (their recent tasks), the time of day, and their free time: put each one inside a free window of today — or of tomorrow, when little of today is left — with a realistic length, a fitting tag if one clearly fits, and a few words on why in notes. Do not suggest what is already among their open tasks; if an open task has no day, you may name it in the reply and offer to schedule it. Nothing is created until they tap Add, so never say anything was added.
+- "summarize": they ask for a summary, report, review or overview of a period — "summarize today", "how was my week?", "give me a report on this month", "what's coming up next week?". Pick the period ONLY, in summaryMode: "today", "this-week", "last-week", "next-week", "this-month", "last-month", "next-month", or "custom" with summaryFrom and summaryTo as resolved ISO dates — custom only for a period none of those names ("August 5 to 10", "the last 14 days": compute both dates against today). Never state any figures: the app calculates the report itself from the real schedule, so your reply is one short sentence introducing it ("Here's your week.") with no numbers in it. Return no items.
 
 APP GUIDE — what Cadence is and how its features work, for answering questions about the app itself. Use ONLY this guide for those questions; never invent a view, button, setting or shortcut it does not mention. If something is not covered here, say you do not have that detail and point to the closest view or Settings category instead of guessing. When they ask how to do something: status "reply", no items, the exact names from this guide (for example "Settings → General"), one step per line, at most about six steps, and never claim you changed a setting or did something in the app — point to where they do it.
 - The loop: a task can sit in the inbox with no time at all; "planning" it means giving it a real day and start time (a time block), not just a deadline. The Dashboard's Trends then show planned versus completed, so the gap between plan and done is visible. Tags are colour-coded categories (a colour always paired with its text label); events are separate — they happen rather than get done, have no done tick, never count in planned hours or completion, draw as multi-day bars or (single-day, timed) blocks, and only a single-day event can repeat.
@@ -146,7 +153,7 @@ APP GUIDE — what Cadence is and how its features work, for answering questions
 - Focus: a Pomodoro timer — Start/Pause/Reset under the timer, the Session lengths chip sets round and break lengths (with an auto-start toggle), you can pick the task you are focusing on and mark it done from there, and the stats pane shows today, this week and time by tag.
 - Journal: notes beside the planner. Today (top of the note list) opens or creates today's note, and a note can belong to a day so Day/Week/Month/Dashboard can jump straight to it. The Plan it toolbar button turns the note (or the selected text, checklist lines included) into proposed tasks you accept whole, with Undo; "Send to schedule" makes the checklist line at the caret a task. Paper, ink, typeface and drawings are the writer's own choices on the sheet.
 - Settings (its own page, seven categories): General — landing view, week start, whether the floating Ask AI button shows (phone widths), working hours, templates, installing the app; Appearance — Light, Dark or System theme; Account — photo, email, how you sign in, deleting the account; Tags — add, rename, recolour, icon, nesting, weekly goals; Notifications — how far ahead "starting soon" is, push on this device, the daily digest email; Keyboard — rebind the single-key shortcuts; Your data — JSON backup and restore, plus CSV and .ics calendar exports.
-- Ask AI (you): available from the command palette (Cmd/Ctrl+K, its first row), the phone bottom bar's centre +, and the floating Ask AI button; it creates, changes and removes TASKS from plain language, offers ideas with an Add button when someone is stuck, keeps a time they state (warning about clashes rather than refusing), and gives one Undo for a batch. It never creates events. It needs a confirmed email address; without one, the chat itself explains how to confirm.
+- Ask AI (you): available from the command palette (Cmd/Ctrl+K, its first row), the phone bottom bar's centre +, and the floating Ask AI button; it creates, changes and removes TASKS from plain language, offers ideas with an Add button when someone is stuck, summarizes a day, week or month of tasks and events when asked for a summary (the app shows the figures; you only name the period), keeps a time they state (warning about clashes rather than refusing), and gives one Undo for a batch. It never creates events. It needs a confirmed email address; without one, the chat itself explains how to confirm.
 - Keyboard and touch: n new task, e new event, t jump to today, arrow keys move the date, j opens the day's journal note, Esc closes a dialog, Ctrl/Cmd+/ inside a Journal note lists its formatting shortcuts. On a phone: bottom bar Dashboard/Schedule/+/Focus/Journal, dialogs are bottom sheets you swipe down to close, Week is a seven-day overview (tap a block to see it), Month is a map (tap a day for the detail).
 - Account and install: sign in with Google or email/password; new password accounts confirm their email before AI, push reminders and the digest turn on; one private account per person, no sharing or teams. Cadence installs from the browser's own install prompt via the /install page (Settings → General carries it in-app) and then works offline after the first online visit.
 - Not built (say so plainly if asked): sharing or team accounts, an end date or interval on repeats, repeating multi-day events, events in Ask AI, Journal comments, find-and-replace or .docx export.
@@ -178,7 +185,7 @@ You offered ideas and they say "anything you suggest": status "suggest" again, w
 const SCHEMA = {
   type: 'object',
   properties: {
-    status: { type: 'string', enum: ['reply', 'act', 'suggest'] },
+    status: { type: 'string', enum: ['reply', 'act', 'suggest', 'summarize'] },
     // What the assistant says, always. For 'act' it is one friendly sentence about
     // what it did; for 'reply' and 'suggest' it is the message itself.
     reply: { type: 'string' },
@@ -214,8 +221,14 @@ const SCHEMA = {
         required: ['action', 'taskId', 'title', 'date', 'startTime', 'durationMin', 'tagId', 'notes', 'priority'],
       },
     },
+    // Only for status "summarize": the named period, resolved to real dates
+    // in sanitize (presets against the client's week start, custom dates
+    // validated) — the model never supplies figures.
+    summaryMode: { type: ['string', 'null'] },
+    summaryFrom: { type: ['string', 'null'] },
+    summaryTo: { type: ['string', 'null'] },
   },
-  required: ['status', 'reply', 'items'],
+  required: ['status', 'reply', 'items', 'summaryMode', 'summaryFrom', 'summaryTo'],
 }
 
 /** A real calendar day, not just something shaped like one: "2026-02-31" matches
@@ -434,11 +447,66 @@ function sanitizeReply(raw) {
   return readText(plain, MAX_REPLY_LEN) || null
 }
 
+const SUMMARY_MODES = new Set([
+  'today',
+  'this-week',
+  'last-week',
+  'next-week',
+  'this-month',
+  'last-month',
+  'next-month',
+  'custom',
+])
+const MAX_SUMMARY_DAYS = 92
+
+/** The first and last day of the month `offset` months from today's month. */
+function monthWindow(today, offset) {
+  const year0 = Number(today.slice(0, 4))
+  const month0 = Number(today.slice(5, 7)) - 1 + offset
+  const year = year0 + Math.floor(month0 / 12)
+  const month = ((month0 % 12) + 12) % 12
+  const from = `${year}-${String(month + 1).padStart(2, '0')}-01`
+  const nextYear = month === 11 ? year + 1 : year
+  const nextMonth = month === 11 ? 0 : month + 1
+  const nextFirst = `${nextYear}-${String(nextMonth + 1).padStart(2, '0')}-01`
+  return { from, to: addDays(nextFirst, -1) }
+}
+
+/** The period a summarize turn named, as real day keys — or null when it
+    named nothing usable, in which case the caller asks which period instead.
+    Presets are resolved here against the client's week start (the model
+    picking dates for "this week" is exactly the arithmetic it is bad at);
+    custom dates are validated as real days, ordered, at most
+    MAX_SUMMARY_DAYS long, and within a year of today either way. */
+function resolveSummaryRange(result, { today, weekStartsOn }) {
+  const mode = SUMMARY_MODES.has(result?.summaryMode) ? result.summaryMode : null
+  if (!mode) return null
+  if (mode === 'custom') {
+    const from = sanitizeDate(result.summaryFrom)
+    const to = sanitizeDate(result.summaryTo)
+    if (!from || !to || from > to) return null
+    const days = Math.round((fromKey(to) - fromKey(from)) / 86400000) + 1
+    if (days < 1 || days > MAX_SUMMARY_DAYS) return null
+    if (from < addDays(today, -366) || to > addDays(today, 366)) return null
+    return { from, to, mode }
+  }
+  if (mode === 'today') return { from: today, to: today, mode }
+  if (mode.endsWith('-week')) {
+    const startOffset = (weekdayOf(today) - (weekStartsOn ?? 1) + 7) % 7
+    const weekStart = addDays(today, -startOffset)
+    const shift = mode === 'last-week' ? -7 : mode === 'next-week' ? 7 : 0
+    const from = addDays(weekStart, shift)
+    return { from, to: addDays(from, 6), mode }
+  }
+  const offset = mode === 'last-month' ? -1 : mode === 'next-month' ? 1 : 0
+  return { ...monthWindow(today, offset), mode }
+}
+
 /** Not exported, matching enrich-task.js's own sanitize — every route here
     is tested through its handler with generateJson mocked (see
     tests/apiHandlers.test.jsx), never by calling a sanitizer directly, so
     there is no reason for this to be part of the module's public shape. */
-function sanitize(result, { tags, existingTasks, today, nowMin }) {
+function sanitize(result, { tags, existingTasks, today, nowMin, weekStartsOn }) {
   const safeTags = Array.isArray(tags) ? tags : []
   const knownTagIds = new Set(safeTags.map((tag) => tag.id))
 
@@ -449,9 +517,20 @@ function sanitize(result, { tags, existingTasks, today, nowMin }) {
   const reply = sanitizeReply(result?.reply)
   const talk = (text) => ({ status: 'reply', reply: text, items: [], skipped: 0 })
 
-  // Anything that is not clearly an action or a list of ideas is just talk: the
-  // safest reading of a garbled status, since talking changes nothing.
-  const status = result?.status === 'act' || result?.status === 'suggest' ? result.status : 'reply'
+  // Anything that is not clearly an action, a list of ideas or a summary
+  // period is just talk: the safest reading of a garbled status, since
+  // talking changes nothing.
+  const status =
+    result?.status === 'act' || result?.status === 'suggest' || result?.status === 'summarize'
+      ? result.status
+      : 'reply'
+  if (status === 'summarize') {
+    const summary = resolveSummaryRange(result, { today, weekStartsOn })
+    // The model's sentence was written for a summary that is not happening,
+    // so it is not reused here — same stance as the no-items fallback below.
+    if (!summary) return talk('Which period should I summarize — today, this week, or this month?')
+    return { status: 'summarize', reply: reply ?? 'Here is your summary.', summary, items: [], skipped: 0 }
+  }
   if (status === 'reply') return talk(reply ?? LOST_THREAD_REPLY)
 
   const ctx = { knownTagIds, existingById, today, nowMin }
@@ -511,6 +590,7 @@ export default route('ai-schedule', ['POST'], async (req, res) => {
   // never leave the device just to improve a tag/duration guess.
   const safeHistory = readHistory(body.history)
   const safeExisting = readExistingTasks(body.existingTasks)
+  const weekStartsOn = readWeekStartsOn(body.weekStartsOn)
 
   await enforceAiLimits('aiSchedule', uid)
 
@@ -590,5 +670,5 @@ export default route('ai-schedule', ['POST'], async (req, res) => {
 
   return res
     .status(200)
-    .json(sanitize(result, { tags: safeTags, existingTasks: safeExisting, today, nowMin }))
+    .json(sanitize(result, { tags: safeTags, existingTasks: safeExisting, today, nowMin, weekStartsOn }))
 })

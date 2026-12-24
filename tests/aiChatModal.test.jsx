@@ -30,6 +30,7 @@
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { todayKey } from '@cadence/shared/date.js'
 import { AiChatModal } from '../src/components/shell/AiChatModal.jsx'
 import { aiScheduleAi } from '../src/lib/aiClient.js'
 
@@ -49,6 +50,7 @@ let mockTasks = []
 // What is already on every day with a start time, for the clash notes; empty
 // unless a test is about one.
 let mockDayItems = []
+let mockEvents = []
 // The AI route only serves confirmed addresses; most tests are about a
 // confirmed account.
 let mockEmailVerified = true
@@ -77,6 +79,10 @@ vi.mock('../src/state/ToastContext.jsx', () => ({
   useToast: () => ({ pushUndo, pushError, pushSuccess: vi.fn(), dismiss: vi.fn() }),
 }))
 
+vi.mock('../src/state/SettingsContext.jsx', () => ({
+  useSettings: () => ({ settings: { weekStartsOn: 1 }, updateSetting: vi.fn() }),
+}))
+
 vi.mock('../src/state/ScheduleContext.jsx', () => ({
   useSchedule: () => ({
     addTask,
@@ -88,7 +94,7 @@ vi.mock('../src/state/ScheduleContext.jsx', () => ({
       return mockTasks
     },
     tasksOn: () => mockDayItems,
-    eventsOn: () => [],
+    eventsOn: () => mockEvents,
   }),
 }))
 
@@ -100,6 +106,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockTasks = []
   mockDayItems = []
+  mockEvents = []
   mockEmailVerified = true
   mockDisplayName = null
   mockMin = 19 * 60
@@ -649,6 +656,42 @@ describe('the chat layout', () => {
     } finally {
       restore.forEach((fn) => fn())
     }
+  })
+
+  it('renders a computed summary panel when the route names a period', async () => {
+    const day = todayKey()
+    mockDayItems = [
+      { id: 'a', title: 'Write report', date: day, startMin: 540, durationMin: 60, done: true, tagId: 'health' },
+      { id: 'b', title: 'Call Ana', date: day, startMin: 660, durationMin: 120, done: false, tagId: 'health' },
+    ]
+    mockEvents = [
+      { id: 'e1', title: 'Dentist', startDate: day, endDate: day, startMin: 840, durationMin: 60, tagId: null },
+    ]
+    aiScheduleAi.mockResolvedValue({
+      status: 'summarize',
+      reply: "Here's today.",
+      summary: { from: day, to: day, mode: 'today' },
+      items: [],
+      skipped: 0,
+    })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('summarize today')
+    send()
+    expect(await screen.findByText(/You completed 1 of 2 tasks \(50%\)/)).toBeTruthy()
+    expect(screen.getByText(/Completed/)).toBeTruthy()
+    expect(screen.getByText(/1 task · 1h done/)).toBeTruthy()
+    // Events in their own section, named but never counted as done work.
+    expect(screen.getByText('Events (1)')).toBeTruthy()
+    expect(screen.getByText('Dentist')).toBeTruthy()
+    expect(screen.getByText(/2 PM/)).toBeTruthy()
+    // The panel is a local computation, not sent back to the model next turn:
+    // only the intro and takeaway go back as the assistant's words.
+    fireEvent.change(screen.getByPlaceholderText('Reply…'), { target: { value: 'thanks' } })
+    send()
+    const sent = aiScheduleAi.mock.calls.at(-1)[0]
+    expect(sent.weekStartsOn).toBe(1)
+    expect(sent.messages.some((m) => typeof m === 'string' && m.includes('50%'))).toBe(false)
+    expect(sent.messages.map((m) => m.content).join('\n')).toMatch(/You completed 1 of 2/)
   })
 })
 

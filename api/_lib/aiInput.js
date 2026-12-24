@@ -147,6 +147,13 @@ export function readFirstName(raw) {
   return [...word].length <= CAPS.firstName ? word : ''
 }
 
+/** Which day leads the week (0 Sunday, 1 Monday) for resolving "this week"
+    in a summary request — the client's own setting, validated to those two
+    values, Monday when anything else arrives. */
+export function readWeekStartsOn(raw) {
+  return raw === 0 ? 0 : 1
+}
+
 const ROLES = new Set(['user', 'assistant'])
 
 /** The chat so far: the most recent turns, each clipped. */

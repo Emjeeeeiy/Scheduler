@@ -1396,6 +1396,86 @@
   border-top: 1px solid var(--color-border);
 }
 
+/* A summary report (summarizePeriod, packages/shared): the period as the
+   heading, then label-left/value-right rows in the Name-Versus-Detail
+   pairing, tags and events under their own hairlines, takeaway last. */
+.ai-chat__summary {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  max-width: 62ch;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.ai-chat__summary-head {
+  margin: 0;
+  font-size: var(--text-item);
+  font-weight: var(--font-weight-item);
+  color: var(--color-text-primary);
+}
+
+.ai-chat__summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+}
+
+.ai-chat__summary-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-label);
+  color: var(--color-text-secondary);
+}
+
+.ai-chat__summary-value {
+  flex: none;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+  text-align: right;
+}
+
+.ai-chat__summary-tags,
+.ai-chat__summary-events {
+  display: grid;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.ai-chat__summary-subhead {
+  margin: 0;
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.ai-chat__summary-empty,
+.ai-chat__summary-more {
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--color-text-muted);
+}
+
+.ai-chat__summary-takeaway {
+  max-width: 62ch;
+  margin: 4px 0 0;
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
 .ai-chat__change {
   display: grid;
   gap: 2px;

@@ -1013,9 +1013,9 @@ describe('ai-schedule', () => {
     it('has three statuses and a reply that is always there — no separate question', async () => {
       await promptFor(base)
       const { schema } = generateJson.mock.calls[0][0]
-      expect(schema.properties.status.enum).toEqual(['reply', 'act', 'suggest'])
+      expect(schema.properties.status.enum).toEqual(['reply', 'act', 'suggest', 'summarize'])
       expect(schema.properties.reply).toEqual({ type: 'string' })
-      expect(schema.required).toEqual(['status', 'reply', 'items'])
+      expect(schema.required).toEqual(['status', 'reply', 'items', 'summaryMode', 'summaryFrom', 'summaryTo'])
       expect(schema.properties.question).toBeUndefined()
     })
 
@@ -1077,6 +1077,85 @@ describe('ai-schedule', () => {
         await promptFor({ ...base, firstName: 'Sam Rivera' })
         expect(sentPrompt()).not.toContain('Rivera')
       })
+    })
+  })
+
+  /* The model names a period; the route resolves it to real day keys
+     (presets against the client's week start, custom dates validated) and
+     returns no items — the client computes every figure itself. */
+  describe('summarize', () => {
+    async function summarized(result, body = base) {
+      generateJson.mockResolvedValue(result)
+      const res = fakeRes()
+      await aiScheduleHandler(fakeReq({ body }), res)
+      return res.body
+    }
+    const summarize = (extra) => ({
+      status: 'summarize',
+      reply: "Here's your week.",
+      items: [],
+      summaryMode: null,
+      summaryFrom: null,
+      summaryTo: null,
+      ...extra,
+    })
+
+    it('returns the named period resolved, with no items and no figures', async () => {
+      const body = await summarized(summarize({ summaryMode: 'this-week' }))
+      expect(body).toEqual({
+        status: 'summarize',
+        reply: "Here's your week.",
+        summary: { from: '2026-08-24', to: '2026-08-30', mode: 'this-week' },
+        items: [],
+        skipped: 0,
+      })
+    })
+
+    it('resolves this week against the week start the client sent', async () => {
+      // 2026-08-24 is a Monday: a Sunday-start week begins the day before.
+      const sunday = await summarized(summarize({ summaryMode: 'this-week' }), { ...base, weekStartsOn: 0 })
+      expect(sunday.summary).toEqual({ from: '2026-08-23', to: '2026-08-29', mode: 'this-week' })
+      const last = await summarized(summarize({ summaryMode: 'last-week' }))
+      expect(last.summary).toEqual({ from: '2026-08-17', to: '2026-08-23', mode: 'last-week' })
+    })
+
+    it('resolves calendar months at their real edges', async () => {
+      const thisMonth = await summarized(summarize({ summaryMode: 'this-month' }))
+      expect(thisMonth.summary).toEqual({ from: '2026-08-01', to: '2026-08-31', mode: 'this-month' })
+      const lastMonth = await summarized(summarize({ summaryMode: 'last-month' }))
+      expect(lastMonth.summary).toEqual({ from: '2026-07-01', to: '2026-07-31', mode: 'last-month' })
+    })
+
+    it('accepts a custom range of real days, and drops any items with it', async () => {
+      const body = await summarized(
+        summarize({ summaryMode: 'custom', summaryFrom: '2026-08-10', summaryTo: '2026-08-16', items: [validCreate] }),
+      )
+      expect(body.summary).toEqual({ from: '2026-08-10', to: '2026-08-16', mode: 'custom' })
+      expect(body.items).toEqual([])
+    })
+
+    it.each([
+      ['an unknown mode', { summaryMode: 'whenever' }],
+      ['a reversed custom range', { summaryMode: 'custom', summaryFrom: '2026-08-16', summaryTo: '2026-08-10' }],
+      ['a day that does not exist', { summaryMode: 'custom', summaryFrom: '2026-02-31', summaryTo: '2026-08-10' }],
+      ['a range over three months', { summaryMode: 'custom', summaryFrom: '2026-01-01', summaryTo: '2026-06-01' }],
+      ['a range over a year away', { summaryMode: 'custom', summaryFrom: '2027-09-01', summaryTo: '2027-09-07' }],
+    ])('asks which period instead of guessing: %s', async (_label, extra) => {
+      const body = await summarized(summarize(extra))
+      expect(body.status).toBe('reply')
+      expect(body.items).toEqual([])
+      expect(body.summary).toBeUndefined()
+      expect(body.reply).toMatch(/Which period/)
+    })
+
+    it('tells the model to name the period and state no figures', async () => {
+      await summarized(summarize({ summaryMode: 'today' }))
+      const { systemInstruction, schema } = generateJson.mock.calls.at(-1)[0]
+      expect(schema.properties.status.enum).toContain('summarize')
+      expect(schema.properties.summaryMode).toEqual({ type: ['string', 'null'] })
+      expect(schema.required).toContain('summaryMode')
+      expect(systemInstruction).toMatch(/Never state any figures/)
+      expect(systemInstruction).toMatch(/"summarize"/)
     })
   })
 })

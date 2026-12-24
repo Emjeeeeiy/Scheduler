@@ -11,6 +11,7 @@ import {
   rangeStats,
   rollUpTags,
   summarize,
+  summarizePeriod,
   tagBreakdown,
   upcomingTasks,
 } from '@cadence/shared/stats.js'
@@ -351,5 +352,108 @@ describe('bestDayOfWeek', () => {
     // One hit and three misses on the same weekday is 25%, not a perfect day
     // sitting beside a bad one.
     assert.equal(bestDayOfWeek([row('2026-08-24', 1, 1), row('2026-08-31', 3, 0)]).rate, 0.25)
+  })
+})
+
+describe('summarizePeriod', () => {
+  // 2026-08-24 is a Monday (see the prompt tests in apiHandlers.test.jsx).
+  const TAGS = [
+    { id: 'work', name: 'Work', color: 'var(--color-tag-blue)' },
+    { id: 'health', name: 'Health', color: 'var(--color-tag-red)' },
+  ]
+  const byDay = (map) => (key) => map[key] ?? []
+  const conference = {
+    id: 'e1',
+    title: 'Conference',
+    startDate: '2026-08-25',
+    endDate: '2026-08-26',
+    startMin: null,
+    durationMin: null,
+    tagId: null,
+  }
+
+  it('totals a past-to-today range, with events kept out of the task figures', () => {
+    const tasksOn = byDay({
+      '2026-08-23': [timed('p', '2026-08-23', 540, 60, true)],
+      '2026-08-24': [
+        timed('a', '2026-08-24', 540, 60, true, 'work'),
+        timed('b', '2026-08-24', 660, 30, false, 'work'),
+      ],
+      '2026-08-25': [allDay('c', '2026-08-25')],
+      '2026-08-26': [timed('d', '2026-08-26', 540, 120, true, 'health')],
+    })
+    const eventsOn = byDay({
+      '2026-08-25': [conference],
+      '2026-08-26': [
+        conference,
+        { id: 'e2', title: 'Dentist', startDate: '2026-08-26', endDate: '2026-08-26', startMin: 840, durationMin: 60, tagId: null },
+      ],
+    })
+    const summary = summarizePeriod({
+      from: '2026-08-24',
+      to: '2026-08-26',
+      tasksOn,
+      eventsOn,
+      tags: TAGS,
+      today: '2026-08-26',
+    })
+
+    assert.equal(summary.direction, 'current')
+    assert.equal(summary.total.count, 4)
+    assert.equal(summary.total.doneCount, 2)
+    assert.equal(summary.total.plannedMin, 210)
+    assert.equal(summary.total.completedMin, 180)
+    assert.equal(summary.total.completionRate, 0.5)
+    // The previous equal period (Aug 21–23) completed its only task, so the
+    // delta is 50 points down from 100%.
+    assert.equal(summary.previous.count, 1)
+    assert.equal(summary.delta.completionPoints, -50)
+    assert.deepEqual(summary.busiestDay, { key: '2026-08-26', plannedMin: 120, count: 1 })
+    // Monday's open task and Tuesday's all-day task are both still open.
+    assert.equal(summary.overdueCount, 2)
+    // Today: 15h window − 2h task − 1h timed event = 12h free.
+    assert.equal(summary.freeMin, 720)
+    assert.equal(summary.byTag[0].tag.name, 'Health')
+    assert.equal(summary.byTag[0].plannedMin, 120)
+    // The multi-day conference appears on two days but is one event, and it
+    // is nowhere in the task totals above.
+    assert.equal(summary.events.count, 2)
+    assert.equal(summary.events.list[0].title, 'Conference')
+    assert.match(summary.takeaway, /You completed 2 of 4 tasks \(50%\)/)
+    assert.match(summary.takeaway, /50 points down/)
+  })
+
+  it('reads a future range ahead: scheduled load, no completion', () => {
+    const tasksOn = byDay({ '2026-08-27': [timed('f', '2026-08-27', 600, 60)] })
+    const summary = summarizePeriod({
+      from: '2026-08-27',
+      to: '2026-08-28',
+      tasksOn,
+      eventsOn: () => [],
+      tags: TAGS,
+      today: '2026-08-26',
+    })
+    assert.equal(summary.direction, 'future')
+    assert.equal(summary.total.count, 1)
+    assert.deepEqual(summary.busiestDay, { key: '2026-08-27', plannedMin: 60, count: 1 })
+    assert.equal(summary.freeMin, 840 + 900)
+    assert.equal(summary.overdueCount, 0)
+    assert.match(summary.takeaway, /You have 1 task scheduled \(1h planned\)/)
+  })
+
+  it('reports an empty past range as nothing to summarize, rate undefined', () => {
+    const summary = summarizePeriod({
+      from: '2026-08-24',
+      to: '2026-08-25',
+      tasksOn: () => [],
+      eventsOn: () => [],
+      tags: TAGS,
+      today: '2026-08-26',
+    })
+    assert.equal(summary.direction, 'past')
+    assert.equal(summary.total.count, 0)
+    assert.equal(summary.total.completionRate, null)
+    assert.equal(summary.busiestDay, null)
+    assert.match(summary.takeaway, /Nothing was scheduled/)
   })
 })

@@ -6,7 +6,7 @@
  * mean nothing. All-day items are still counted in the task counts.
  */
 
-import { todayKey, weekdayOf } from './date.js'
+import { addDays, DAY_SHORT, todayKey, weekdayOf } from './date.js'
 
 /** What counts as a full day, and the reference every load indicator scales
     against — the week header's bar, the month cell's strip, the mini
@@ -72,6 +72,173 @@ export function summarize(rows) {
     // averaging it in as zero would quietly punish deliberate rest days.
     completionRate: totals.count === 0 ? null : totals.doneCount / totals.count,
     hourRate: totals.plannedMin === 0 ? null : totals.completedMin / totals.plannedMin,
+  }
+}
+
+const SUMMARY_FREE_START = 7 * 60
+const SUMMARY_FREE_END = 22 * 60
+
+/** Minutes of a timed item falling inside the free-time window the Day view
+    searches (7 AM–10 PM). All-day items never consume it — a commitment to a
+    day, not to hours, same convention as dayStats above. */
+function windowOverlapMin(startMin, durationMin) {
+  if (!Number.isFinite(startMin) || !Number.isFinite(durationMin)) return 0
+  const start = Math.max(startMin, SUMMARY_FREE_START)
+  const end = Math.min(startMin + durationMin, SUMMARY_FREE_END)
+  return Math.max(0, end - start)
+}
+
+const summaryHours = (min) => {
+  const hours = Math.round((min / 60) * 10) / 10
+  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`
+}
+
+/**
+ * One period's whole story for Ask AI's summary panel: what was scheduled,
+ * what got done, where the hours went, and (for days still ahead) what is
+ * coming. The model picks the period; this does every number, so the panel
+ * is exact by construction rather than by the model's arithmetic.
+ *
+ * Takes the day lookups rather than lists (like rangeStats) because a day's
+ * tasks are partly stored and partly expanded from repeat rules. Events are
+ * reported in their own section and never enter the task totals — an event
+ * is a commitment, not work that can be completed. Planned/completed
+ * minutes follow dayStats (timed tasks only); counts include all-day tasks.
+ * Also returns the equal-length period right before this one (for the
+ * completion delta) and a one-paragraph template takeaway built from the
+ * same figures, so the panel has words even when no AI call follows it.
+ */
+export function summarizePeriod({ from, to, tasksOn, eventsOn, tags = [], today = todayKey() }) {
+  const on = typeof tasksOn === 'function' ? tasksOn : () => []
+  const eventsOf = typeof eventsOn === 'function' ? eventsOn : () => []
+
+  const keys = []
+  for (let key = from, i = 0; typeof key === 'string' && key <= to && i < 366; i += 1) {
+    keys.push(key)
+    key = addDays(key, 1)
+  }
+
+  const days = keys.map((key) => ({
+    key,
+    tasks: on(key) ?? [],
+    events: eventsOf(key) ?? [],
+  }))
+  const rows = days.map((day) => ({ key: day.key, ...dayStats(day.tasks) }))
+  const total = summarize(rows)
+
+  const previousKeys = keys.map((_, i) => addDays(from, i - keys.length))
+  const previous = summarize(rangeStats(on, previousKeys))
+  const completionPoints =
+    total.completionRate !== null && previous.completionRate !== null
+      ? Math.round((total.completionRate - previous.completionRate) * 100)
+      : null
+
+  const allTasks = days.flatMap((day) => day.tasks)
+  const rolled = rollUpTags(tagBreakdown(allTasks, tags), tags)
+  const byTag = rolled.slice(0, 5)
+  if (rolled.length > 5) {
+    const rest = rolled.slice(5)
+    byTag.push({
+      id: '__other',
+      plannedMin: rest.reduce((sum, row) => sum + row.plannedMin, 0),
+      completedMin: rest.reduce((sum, row) => sum + row.completedMin, 0),
+      count: rest.reduce((sum, row) => sum + row.count, 0),
+      tag: { id: '__other', name: 'Other', color: 'var(--color-text-muted)' },
+    })
+  }
+
+  let busiestDay = null
+  for (const row of rows) {
+    if (row.plannedMin > 0 && (busiestDay === null || row.plannedMin > busiestDay.plannedMin)) {
+      busiestDay = { key: row.key, plannedMin: row.plannedMin, count: row.count }
+    }
+  }
+
+  const overdueCount = days.reduce(
+    (sum, day) => (day.key < today ? sum + day.tasks.filter((t) => !t.done).length : sum),
+    0,
+  )
+
+  let freeMin = 0
+  for (const day of days) {
+    if (day.key < today) continue
+    let busy = 0
+    for (const task of day.tasks) busy += windowOverlapMin(task.startMin, task.durationMin)
+    for (const event of day.events) busy += windowOverlapMin(event.startMin, event.durationMin)
+    freeMin += Math.max(0, SUMMARY_FREE_END - SUMMARY_FREE_START - busy)
+  }
+
+  const eventById = new Map()
+  for (const day of days) {
+    for (const event of day.events) {
+      const id = event.id ?? `${event.title}|${event.startDate}|${event.startMin}`
+      if (!eventById.has(id)) eventById.set(id, event)
+    }
+  }
+  const allEvents = [...eventById.values()].sort(
+    (a, b) =>
+      String(a.startDate ?? '').localeCompare(String(b.startDate ?? '')) ||
+      (a.startMin ?? -1) - (b.startMin ?? -1),
+  )
+  const events = {
+    count: allEvents.length,
+    list: allEvents.slice(0, 12).map((event) => ({
+      id: event.id ?? null,
+      title: event.title,
+      startDate: event.startDate ?? null,
+      endDate: event.endDate ?? null,
+      startMin: Number.isFinite(event.startMin) ? event.startMin : null,
+      tagId: event.tagId ?? null,
+    })),
+  }
+
+  const direction = to < today ? 'past' : from > today ? 'future' : 'current'
+  const busiestText = busiestDay
+    ? `${DAY_SHORT[weekdayOf(busiestDay.key)]} ${busiestDay.key.slice(8)} was your fullest day (${summaryHours(busiestDay.plannedMin)} planned)`
+    : ''
+  let takeaway
+  if (direction === 'future') {
+    if (total.count === 0 && events.count === 0) {
+      takeaway = 'Nothing is scheduled in this period yet — plenty of room to plan.'
+    } else {
+      takeaway = `You have ${total.count} ${total.count === 1 ? 'task' : 'tasks'} scheduled (${summaryHours(total.plannedMin)} planned).`
+      if (busiestDay) {
+        takeaway += ` ${DAY_SHORT[weekdayOf(busiestDay.key)]} ${busiestDay.key.slice(8)} will be your fullest day (${summaryHours(busiestDay.plannedMin)} planned).`
+      }
+      if (events.count > 0) takeaway += ` You also have ${events.count} ${events.count === 1 ? 'event' : 'events'}.`
+      if (freeMin > 0) takeaway += ` About ${summaryHours(freeMin)} is free between 7 AM and 10 PM.`
+    }
+  } else if (total.count === 0) {
+    takeaway =
+      events.count > 0
+        ? `Nothing was scheduled, but there ${events.count === 1 ? 'was' : 'were'} ${events.count} ${events.count === 1 ? 'event' : 'events'} in this period.`
+        : 'Nothing was scheduled in this period, so there is nothing to summarize yet.'
+  } else {
+    const pct = Math.round((total.completionRate ?? 0) * 100)
+    takeaway = `You completed ${total.doneCount} of ${total.count} tasks (${pct}%).`
+    if (busiestText) takeaway += ` ${busiestText}.`
+    if (completionPoints !== null && completionPoints !== 0 && previous.count > 0) {
+      takeaway += ` Completion is ${Math.abs(completionPoints)} points ${completionPoints > 0 ? 'up' : 'down'} on the previous ${keys.length}-day period.`
+    }
+    if (overdueCount > 0) {
+      takeaway += ` ${overdueCount} scheduled ${overdueCount === 1 ? 'task is' : 'tasks are'} still open.`
+    }
+  }
+
+  return {
+    from,
+    to,
+    days: keys.length,
+    direction,
+    total,
+    previous,
+    delta: { completionPoints, completedMin: total.completedMin - previous.completedMin },
+    byTag,
+    busiestDay,
+    overdueCount,
+    freeMin,
+    events,
+    takeaway,
   }
 }
 
