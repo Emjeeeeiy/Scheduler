@@ -76,7 +76,6 @@ export function GeneralSection() {
       </Row>
 
       <Row
-        phoneOnly
         title="Ask AI button"
         hint="The floating button in the corner of the Dashboard, Schedule, Focus and Journal pages. This device only."
       >

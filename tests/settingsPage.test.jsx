@@ -252,12 +252,11 @@ describe('what each category holds', () => {
     expect(h.updateSetting).toHaveBeenCalledWith('notificationLeadMin', 30)
   })
 
-  it('draws the Ask AI button row only at phone widths', () => {
+  it('draws the Ask AI button row at every width, desktop included', () => {
     const css = readFileSync(resolve('src/styles/settings.css'), 'utf8')
     const general = readFileSync(resolve('src/components/settings/GeneralSection.jsx'), 'utf8')
-    expect(general).toContain('phoneOnly')
-    expect(css).toMatch(/\.settings-row--phone-only \{\s*display: none/)
-    expect(css).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.settings-row--phone-only \{\s*display: grid/)
+    expect(general).not.toContain('phoneOnly')
+    expect(css).not.toContain('settings-row--phone-only')
   })
 })
 
