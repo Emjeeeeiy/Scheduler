@@ -10,7 +10,15 @@
  * renders a component; `fetch` and firebase.js's `auth` are mocked instead.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { aiScheduleAi, enrichTaskAi, notePlanAi, parseTaskAi, planDayAi, suggestTagAi } from '../src/lib/aiClient.js'
+import {
+  aiScheduleAi,
+  enrichEventAi,
+  enrichTaskAi,
+  notePlanAi,
+  parseTaskAi,
+  planDayAi,
+  suggestTagAi,
+} from '../src/lib/aiClient.js'
 
 // A mutable binding inside the mock factory, the same pattern used
 // elsewhere in this suite (see itemDetail.test.jsx) for a module whose
@@ -155,6 +163,30 @@ describe('aiClient — the shared fall-back-to-null contract', () => {
     stubFetch(async () => new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 }))
     const result = await enrichTaskAi({ title: 'Deep clean kitchen', today: '2026-08-24' })
     expect(result).toBe(null)
+  })
+
+  it('enrichEventAi posts the whole payload to /api/enrich-event and returns the shape through untouched', async () => {
+    const shape = { tagId: 'health', durationMin: 60, startMin: 900, notes: 'Bring the card.' }
+    const fetch = stubFetch(async () => new Response(JSON.stringify(shape), { status: 200 }))
+    const payload = {
+      title: 'Dentist appointment',
+      today: '2026-08-24',
+      tags: [{ id: 'health', name: 'Health' }],
+      slots: [{ startMin: 480, endMin: 1020 }],
+      history: [],
+      filled: { time: false, tagId: false, notes: false },
+    }
+
+    const result = await enrichEventAi(payload)
+
+    expect(result).toEqual(shape)
+    expect(fetch.mock.calls[0][0]).toBe('/api/enrich-event')
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(payload)
+  })
+
+  it('enrichEventAi falls back to null on a 429, same as every other AI call', async () => {
+    stubFetch(async () => new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 }))
+    expect(await enrichEventAi({ title: 'Dentist appointment', today: '2026-08-24' })).toBe(null)
   })
 
   it('aiScheduleAi posts the whole payload it was given and returns the shape through untouched', async () => {

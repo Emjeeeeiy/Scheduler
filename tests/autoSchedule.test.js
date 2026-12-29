@@ -420,6 +420,50 @@ describe('placeNoteTasks', () => {
     assert.deepEqual(place(null), [])
     assert.deepEqual(place(undefined), [])
   })
+
+  it('keeps an event’s stated time verbatim and never fits one into free time', () => {
+    const [event, task] = place([
+      item('Dentist', { kind: 'event', date: addDays(START, 1), startMin: 15 * 60, endMin: 16 * 60 }),
+      item('Buy milk'),
+    ])
+    assert.deepEqual(
+      {
+        itemKind: event.itemKind,
+        date: event.date,
+        endDate: event.endDate,
+        startMin: event.startMin,
+        endMin: event.endMin,
+        durationMin: event.durationMin,
+        include: event.include,
+      },
+      {
+        itemKind: 'event',
+        date: addDays(START, 1),
+        endDate: addDays(START, 1),
+        startMin: 15 * 60,
+        endMin: 16 * 60,
+        durationMin: 60,
+        include: true,
+      },
+    )
+    assert.equal(task.itemKind, 'task')
+    assert.equal(task.kind, 'fitted')
+  })
+
+  it('leaves a dateless event unticked with no day, and a multi-day event all-day across its range', () => {
+    const [dateless, trip] = place([
+      item('Sometime thing', { kind: 'event', startMin: 10 * 60 }),
+      item('Trip', { kind: 'event', date: START, endDate: addDays(START, 2), startMin: 9 * 60, endMin: 17 * 60 }),
+    ])
+    assert.deepEqual(
+      { date: dateless.date, startMin: dateless.startMin, include: dateless.include },
+      { date: null, startMin: null, include: false },
+    )
+    assert.deepEqual(
+      { date: trip.date, endDate: trip.endDate, startMin: trip.startMin, endMin: trip.endMin, include: trip.include },
+      { date: START, endDate: addDays(START, 2), startMin: null, endMin: null, include: true },
+    )
+  })
 })
 
 describe('carryOverTarget', () => {

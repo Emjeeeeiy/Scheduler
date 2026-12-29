@@ -49,7 +49,7 @@ function clock() {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export function NoteScheduleToolsProvider({ dayKey, children }) {
-  const { tasksOn, eventsOn, addTask, removeTask, scheduleTask } = useSchedule()
+  const { tasksOn, eventsOn, addTask, removeTask, addEvent, removeEvent, scheduleTask } = useSchedule()
   const { emailVerified } = useAuth()
   const { settings } = useSettings()
   const { pushError, pushWarning, pushUndo } = useToast()
@@ -155,13 +155,26 @@ export function NoteScheduleToolsProvider({ dayKey, children }) {
     const created = []
     try {
       for (const row of chosen) {
+        if (row.itemKind === 'event') {
+          const ref = await addEvent({
+            title: row.title,
+            startDate: row.date,
+            endDate: row.endDate ?? row.date,
+            startMin: row.startMin,
+            endMin: row.endMin,
+            tagId: null,
+            notes: '',
+          })
+          created.push({ kind: 'event', id: ref.id })
+          continue
+        }
         const ref = await addTask({
           title: row.title,
           date: row.date,
           startMin: row.startMin,
           durationMin: row.durationMin,
         })
-        created.push(ref.id)
+        created.push({ kind: 'task', id: ref.id })
       }
     } catch (caught) {
       console.error('Could not add everything from the note.', caught)
@@ -170,9 +183,20 @@ export function NoteScheduleToolsProvider({ dayKey, children }) {
 
     closePlan()
     if (created.length > 0) {
-      pushUndo(`Added ${plural(created.length, 'task')} to your schedule.`, async () => {
+      const taskCount = created.filter((entry) => entry.kind === 'task').length
+      const eventCount = created.length - taskCount
+      const what = [
+        taskCount > 0 ? plural(taskCount, 'task') : null,
+        eventCount > 0 ? plural(eventCount, 'event') : null,
+      ]
+        .filter(Boolean)
+        .join(' and ')
+      pushUndo(`Added ${what} to your schedule.`, async () => {
         try {
-          for (const id of created) await removeTask(id)
+          for (const { kind, id } of created) {
+            if (kind === 'event') await removeEvent(id)
+            else await removeTask(id)
+          }
         } catch (caught) {
           console.error('Could not undo the note’s tasks.', caught)
           pushError('Could not remove all of those.')

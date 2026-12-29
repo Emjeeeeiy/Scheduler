@@ -28,6 +28,7 @@ export const LIMITS = {
   // The two "while you type" helpers fire often (debounced), so they get most.
   suggestTag: { limit: 120, windowSec: HOUR },
   enrichTask: { limit: 120, windowSec: HOUR },
+  enrichEvent: { limit: 120, windowSec: HOUR },
   parseTask: { limit: 60, windowSec: HOUR },
   aiSchedule: { limit: 40, windowSec: HOUR },
   // A foreground "I pressed Plan it" on a whole note, never a background call:

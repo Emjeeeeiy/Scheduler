@@ -161,12 +161,11 @@ function Mark({ large = false }) {
 }
 
 /** The command palette's "AI" entry point: a small chat, not a form. It talks about
-    the day, and one or several TASKS (no events — see api/ai-schedule.js) can be
-    created, changed, or removed directly from a plain-language prompt, without
-    ever opening the create-task modal — a second, separate door from
-    TaskEditor's own AI enrichment (Phase 8), which stays untouched. When someone
-    is stuck it offers a few ideas, each of which becomes a task only on its own
-    Add.
+    the day, and one or several tasks and events can be created, changed, or
+    removed directly from a plain-language prompt, without ever opening an
+    editor modal — a second, separate door from the editors' own AI enrichment,
+    which stays untouched. When someone is stuck it offers a few ideas, each of
+    which becomes an item only on its own Add.
 
     Follows the app's one modal convention exactly: useModalA11y owns the
     focus trap, initial focus, Escape, and body scroll lock on its own — see
@@ -292,7 +291,8 @@ function SummaryPanel({ summary }) {
 }
 
 export function AiChatModal({ onClose, expandFrom = null }) {
-  const { addTask, updateTask, removeTask, restoreItem, tags, tasks, tasksOn, eventsOn } = useSchedule()
+  const { addTask, updateTask, removeTask, addEvent, updateEvent, removeEvent, restoreItem, tags, tasks, events, tasksOn, eventsOn } =
+    useSchedule()
   const { pushError } = useToast()
   const { settings } = useSettings()
   // The AI route only serves confirmed addresses (api/_lib/auth.js).
@@ -476,11 +476,49 @@ export function AiChatModal({ onClose, expandFrom = null }) {
       .map((t) => ({ id: t.id, title: t.title, date: t.date, startMin: t.startMin, durationMin: t.durationMin, tagId: t.tagId }))
   }
 
+  /** The upcoming events an update/remove may target — the event twin of
+      buildExistingTasks. Still running (its end day has not passed) counts
+      as upcoming, so a conference already under way can be moved. Repeating
+      events ride along flagged `repeating`: visible to the model so it can
+      talk about them, but the server never lists them as targets (v1 leaves
+      series/occurrence changes to the editor). Titles, dates, times and tags
+      only — an event's notes stay on the device. */
+  function buildExistingEvents() {
+    return events
+      // A repeating document's anchor day may be long past while its
+      // occurrences are still ahead, so recurrence alone keeps it listed
+      // (flagged, never a target); a one-off event counts only while its
+      // span has not ended.
+      .filter((e) => e.startDate && ((e.endDate ?? e.startDate) >= now.key || e.recurrence))
+      .sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.startMin ?? 0) - (b.startMin ?? 0))
+      .slice(0, MAX_EXISTING)
+      .map((e) => ({
+        id: e.id,
+        title: e.title,
+        startDate: e.startDate,
+        endDate: e.endDate,
+        startMin: e.startMin,
+        endMin: e.endMin,
+        tagId: e.tagId,
+        repeating: Boolean(e.recurrence),
+      }))
+  }
+
+  /** Recent events' titles, tags and lengths — the same slice of history the
+      route reads for tasks, so an event is tagged the way this person has
+      actually filed similar ones. */
+  function buildEventHistory() {
+    return [...events]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, MAX_HISTORY)
+      .map((e) => ({ title: e.title, tagId: e.tagId, durationMin: e.durationMin, startMin: e.startMin }))
+  }
+
   /** The reply's items as rows (aiChatChanges.js), judged against the plan as it is
       right now — so an idea added a minute after it was offered is checked for a
       clash with what is on the day by then, not when it was suggested. */
   function rowsFor(items) {
-    return describeChanges(items, { tasks, tags, dayItems: timedItemsOn, today: now.key, nowMin: now.min })
+    return describeChanges(items, { tasks, events, tags, dayItems: timedItemsOn, today: now.key, nowMin: now.min })
   }
 
   /** Sequential, not Promise.all — a partial failure part-way through is far
@@ -493,10 +531,12 @@ export function AiChatModal({ onClose, expandFrom = null }) {
       safe regardless of which layer already checked it.
 
       Returns enough about what happened to build one undo that reverses
-      the whole batch: a created task is undone by removing it; a removed
-      task (already a soft delete) is undone by restoring it; an updated
-      task is undone by writing back whatever it looked like immediately
-      before this patch, captured from live data right before the write. */
+      the whole batch: a created item is undone by removing it; a removed
+      item (already a soft delete) is undone by restoring it; an updated
+      item is undone by writing back whatever it looked like immediately
+      before this patch, captured from live data right before the write.
+      Each entry carries its kind, so a batch mixing tasks and events undoes
+      each through its own remove/restore/update. */
   async function applyItems(items, outcome) {
     // Filled in as it goes, not returned at the end: a write that fails part way
     // throws, and what had already landed must still be reported and undoable —
@@ -504,19 +544,38 @@ export function AiChatModal({ onClose, expandFrom = null }) {
     const { created, removed, updated } = outcome
 
     for (const item of items) {
+      const kind = item.kind === 'event' ? 'event' : 'task'
       if (item.action === 'remove') {
-        await removeTask(item.taskId)
-        removed.push(item.taskId)
+        if (kind === 'event') await removeEvent(item.eventId)
+        else await removeTask(item.taskId)
+        removed.push({ kind, id: kind === 'event' ? item.eventId : item.taskId })
         continue
       }
 
       if (item.action === 'update') {
-        const before = tasks.find((t) => t.id === item.taskId)
-        await updateTask(item.taskId, item.patch)
+        const pool = kind === 'event' ? events : tasks
+        const id = kind === 'event' ? item.eventId : item.taskId
+        const before = pool.find((entry) => entry.id === id)
+        if (kind === 'event') await updateEvent(id, item.patch)
+        else await updateTask(id, item.patch)
         if (before) {
           const reverse = Object.fromEntries(Object.keys(item.patch).map((key) => [key, before[key] ?? null]))
-          updated.push({ id: item.taskId, reverse })
+          updated.push({ kind, id, reverse })
         }
+        continue
+      }
+
+      if (kind === 'event') {
+        const ref = await addEvent({
+          title: item.title,
+          startDate: item.startDate,
+          endDate: item.endDate,
+          startMin: item.startMin,
+          endMin: item.endMin,
+          tagId: item.tagId,
+          notes: item.notes ?? '',
+        })
+        created.push({ kind, id: ref.id })
         continue
       }
 
@@ -529,7 +588,7 @@ export function AiChatModal({ onClose, expandFrom = null }) {
         notes: item.notes ?? '',
         priority: item.priority,
       })
-      created.push(ref.id)
+      created.push({ kind, id: ref.id })
     }
   }
 
@@ -579,9 +638,15 @@ export function AiChatModal({ onClose, expandFrom = null }) {
         // keep its button) honestly.
         undo: async () => {
           try {
-            for (const id of created) await removeTask(id)
-            for (const id of removed) await restoreItem('task', id)
-            for (const { id, reverse } of updated) await updateTask(id, reverse)
+            for (const { kind, id } of created) {
+              if (kind === 'event') await removeEvent(id)
+              else await removeTask(id)
+            }
+            for (const { kind, id } of removed) await restoreItem(kind, id)
+            for (const { kind, id, reverse } of updated) {
+              if (kind === 'event') await updateEvent(id, reverse)
+              else await updateTask(id, reverse)
+            }
             onUndone?.()
             return true
           } catch (caught) {
@@ -632,6 +697,8 @@ export function AiChatModal({ onClose, expandFrom = null }) {
         slots: buildWeekSlots(),
         history: buildHistory(),
         existingTasks: buildExistingTasks(),
+        eventHistory: buildEventHistory(),
+        existingEvents: buildExistingEvents(),
       })
 
       // Nothing came back (offline, a timeout, Gemini busy). Said as a person
@@ -705,11 +772,25 @@ export function AiChatModal({ onClose, expandFrom = null }) {
          yes is to what is about to happen, not to a count. */
       const removals = items.filter((item) => item.action === 'remove')
       if (removals.length > 0) {
-        const names = removals.map((item) => `“${tasks.find((t) => t.id === item.taskId)?.title ?? 'a task'}”`)
+        const names = removals.map((item) => {
+          const found =
+            item.kind === 'event'
+              ? events.find((e) => e.id === item.eventId)
+              : tasks.find((t) => t.id === item.taskId)
+          return `“${found?.title ?? (item.kind === 'event' ? 'an event' : 'a task')}”`
+        })
+        const taskRemovals = removals.filter((item) => item.kind !== 'event').length
+        const eventRemovals = removals.length - taskRemovals
+        const what = [
+          taskRemovals > 0 ? plural(taskRemovals, 'task') : null,
+          eventRemovals > 0 ? plural(eventRemovals, 'event') : null,
+        ]
+          .filter(Boolean)
+          .join(' and ')
         const others = items.length - removals.length
         say(
           'assistant',
-          `Remove ${plural(removals.length, 'task')}: ${names.join(', ')}?${
+          `Remove ${what}: ${names.join(', ')}?${
             others > 0 ? ` I’ll also make the ${plural(others, 'other change')} you asked for.` : ''
           }`,
           { pending: items, rows, skipped },
@@ -793,8 +874,8 @@ export function AiChatModal({ onClose, expandFrom = null }) {
               <h3 className="ai-chat__greeting">{greetingFor(now.min, firstName)}</h3>
               {emailVerified ? (
                 <p className="ai-chat__sub">
-                  Ask me to add, move or clear tasks, to explain how anything in Cadence works — or for ideas when
-                  you're stuck. I'll check before deleting anything.
+                  Ask me to add, move or clear tasks and events, to explain how anything in Cadence works — or for
+                  ideas when you're stuck. I'll check before deleting anything.
                 </p>
               ) : (
                 /* In place of the sentence above, and in a warning's clothes

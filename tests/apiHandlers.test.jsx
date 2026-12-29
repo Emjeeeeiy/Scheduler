@@ -35,6 +35,7 @@ import suggestTagHandler from '../api/suggest-tag.js'
 import parseTaskHandler from '../api/parse-task.js'
 import planDayHandler from '../api/plan-day.js'
 import enrichTaskHandler from '../api/enrich-task.js'
+import enrichEventHandler from '../api/enrich-event.js'
 import aiScheduleHandler from '../api/ai-schedule.js'
 import noteTasksHandler from '../api/note-tasks.js'
 
@@ -79,6 +80,7 @@ describe('every route — shared request handling', () => {
     ['parse-task', parseTaskHandler, { text: 'lunch tomorrow', today: '2026-08-24' }],
     ['plan-day', planDayHandler, { tasks: [{ id: 't1' }], slots: [{ startMin: 0, endMin: 60 }] }],
     ['enrich-task', enrichTaskHandler, enrichBody],
+    ['enrich-event', enrichEventHandler, enrichBody],
     ['ai-schedule', aiScheduleHandler, scheduleBody],
     ['note-tasks', noteTasksHandler, noteBody],
   ])('%s rejects a non-POST method with 405, before touching auth or Gemini', async (_name, handler, body) => {
@@ -94,6 +96,7 @@ describe('every route — shared request handling', () => {
     ['parse-task', parseTaskHandler, { text: 'lunch tomorrow', today: '2026-08-24' }],
     ['plan-day', planDayHandler, { tasks: [{ id: 't1' }], slots: [{ startMin: 0, endMin: 60 }] }],
     ['enrich-task', enrichTaskHandler, enrichBody],
+    ['enrich-event', enrichEventHandler, enrichBody],
     ['ai-schedule', aiScheduleHandler, scheduleBody],
     ['note-tasks', noteTasksHandler, noteBody],
   ])('%s answers 401 and never calls Gemini when auth fails', async (_name, handler, body) => {
@@ -109,6 +112,7 @@ describe('every route — shared request handling', () => {
     ['parse-task', parseTaskHandler],
     ['plan-day', planDayHandler],
     ['enrich-task', enrichTaskHandler],
+    ['enrich-event', enrichEventHandler],
     ['ai-schedule', aiScheduleHandler],
     ['note-tasks', noteTasksHandler],
   ])('%s propagates a GeminiError\'s real status (e.g. 429) rather than masking it as 500', async (_name, handler) => {
@@ -120,7 +124,7 @@ describe('every route — shared request handling', () => {
           ? { text: 'lunch tomorrow', today: '2026-08-24' }
           : handler === planDayHandler
             ? { tasks: [{ id: 't1', title: 'x', durationMin: 30, priority: 'normal' }], slots: [{ startMin: 0, endMin: 60 }] }
-            : handler === enrichTaskHandler
+            : handler === enrichTaskHandler || handler === enrichEventHandler
               ? enrichBody
               : handler === noteTasksHandler
                 ? noteBody
@@ -193,12 +197,68 @@ describe('parse-task', () => {
     expect(res.body.date).toBe('2026-08-25')
   })
 
-  it('passes a fully valid response straight through', async () => {
+  it('passes a fully valid response straight through, as a task with empty event fields', async () => {
     const shape = { title: 'Lunch', date: '2026-08-25', startMin: 780, durationMin: 60 }
     generateJson.mockResolvedValue(shape)
     const res = fakeRes()
     await parseTaskHandler(fakeReq({ body: { text: 'lunch tomorrow at 1pm', today: '2026-08-24' } }), res)
-    expect(res.body).toEqual(shape)
+    expect(res.body).toEqual({ kind: 'task', ...shape, endDate: null, endMin: null })
+  })
+
+  it('classifies a commitment as an event, keeping its end date and end time', async () => {
+    generateJson.mockResolvedValue({
+      kind: 'event',
+      title: 'Dentist',
+      date: '2026-08-25',
+      endDate: null,
+      startMin: 900,
+      endMin: 960,
+      durationMin: null,
+    })
+    const res = fakeRes()
+    await parseTaskHandler(fakeReq({ body: { text: 'dentist tomorrow at 3 to 4', today: '2026-08-24' } }), res)
+    expect(res.body).toEqual({
+      kind: 'event',
+      title: 'Dentist',
+      date: '2026-08-25',
+      endDate: '2026-08-25',
+      startMin: 900,
+      endMin: 960,
+      durationMin: null,
+    })
+  })
+
+  it('derives an event’s end from its stated length, and drops clock times on a multi-day event', async () => {
+    generateJson.mockResolvedValue({
+      kind: 'event',
+      title: 'Flight',
+      date: '2026-08-25',
+      endDate: '2026-08-27',
+      startMin: 420,
+      endMin: 600,
+      durationMin: 60,
+    })
+    const res = fakeRes()
+    await parseTaskHandler(fakeReq({ body: { text: 'flight 25th to 27th', today: '2026-08-24' } }), res)
+    expect(res.body).toMatchObject({ kind: 'event', endDate: '2026-08-27', startMin: null, endMin: null })
+  })
+
+  // Regression: an event's end at or before its start used to have no rule at
+  // all here; the editor collapses such a range to one day, so the parser
+  // hands the form that same repaired shape instead of a backwards range.
+  it('collapses an event end before its start to the single day, and a backwards end time to none', async () => {
+    generateJson.mockResolvedValue({
+      kind: 'event',
+      title: 'Dentist',
+      date: '2026-08-25',
+      endDate: '2026-08-24',
+      startMin: 900,
+      endMin: 840,
+      durationMin: null,
+    })
+    const res = fakeRes()
+    await parseTaskHandler(fakeReq({ body: { text: 'dentist tomorrow', today: '2026-08-24' } }), res)
+    expect(res.body).toMatchObject({ kind: 'event', endDate: '2026-08-25', startMin: 900, endMin: null })
   })
 })
 
@@ -247,18 +307,40 @@ describe('note-tasks', () => {
     })
     const res = await call(body())
     expect(res.statusCode).toBe(200)
-    // Only the four fields — nothing else the model added rides along.
+    // Only the rebuilt fields — nothing else the model added rides along.
     expect(res.body).toEqual({
       tasks: [
-        { title: 'Call Ana', date: '2026-08-25', startMin: 900, durationMin: 30 },
-        { title: 'Workout', date: null, startMin: null, durationMin: 120 },
+        { kind: 'task', title: 'Call Ana', date: '2026-08-25', endDate: null, startMin: 900, endMin: null, durationMin: 30 },
+        { kind: 'task', title: 'Workout', date: null, endDate: null, startMin: null, endMin: null, durationMin: 120 },
       ],
     })
   })
 
+  it('keeps an event with its day and end, and drops a dateless event outright', async () => {
+    generateJson.mockResolvedValue({
+      tasks: [
+        { kind: 'event', title: 'Dentist', date: '2026-08-25', endDate: null, startMin: 900, endMin: 960, durationMin: null },
+        { kind: 'event', title: 'Sometime thing', date: null, endDate: null, startMin: 600, endMin: null, durationMin: null },
+        { kind: 'event', title: 'Conference', date: '2026-08-28', endDate: '2026-08-30', startMin: 540, endMin: null, durationMin: null },
+      ],
+    })
+    expect((await call(body())).body.tasks).toEqual([
+      { kind: 'event', title: 'Dentist', date: '2026-08-25', endDate: '2026-08-25', startMin: 900, endMin: 960, durationMin: 60 },
+      { kind: 'event', title: 'Conference', date: '2026-08-28', endDate: '2026-08-30', startMin: null, endMin: null, durationMin: null },
+    ])
+  })
+
   it('keeps a time with no date: in a note it means that time on the note’s day', async () => {
     generateJson.mockResolvedValue({ tasks: [{ title: 'Call Ana', date: null, startMin: 900, durationMin: null }] })
-    expect((await call(body())).body.tasks[0]).toEqual({ title: 'Call Ana', date: null, startMin: 900, durationMin: null })
+    expect((await call(body())).body.tasks[0]).toEqual({
+      kind: 'task',
+      title: 'Call Ana',
+      date: null,
+      endDate: null,
+      startMin: 900,
+      endMin: null,
+      durationMin: null,
+    })
   })
 
   it('turns anything out of range into null instead of passing it on', async () => {
@@ -467,6 +549,40 @@ describe('enrich-task', () => {
   })
 })
 
+describe('enrich-event', () => {
+  const tags = [{ id: 'health', name: 'Health' }]
+  const slots = [{ startMin: 9 * 60, endMin: 11 * 60 }]
+  const base = { title: 'Dentist appointment', today: '2026-08-24', tags, slots }
+
+  it('400s when title is missing', async () => {
+    const res = fakeRes()
+    await enrichEventHandler(fakeReq({ body: { today: '2026-08-24' } }), res)
+    expect(res.statusCode).toBe(400)
+  })
+
+  it('never hands back a tagId that was not in the offered set', async () => {
+    generateJson.mockResolvedValue({ tagId: 'made-up-id', durationMin: 60, startMin: null, notes: null })
+    const res = fakeRes()
+    await enrichEventHandler(fakeReq({ body: base }), res)
+    expect(res.body.tagId).toBe(null)
+  })
+
+  it('drops a startMin that would run past the end of every real slot given', async () => {
+    generateJson.mockResolvedValue({ tagId: null, durationMin: 60, startMin: 10 * 60 + 30, notes: null })
+    const res = fakeRes()
+    await enrichEventHandler(fakeReq({ body: base }), res)
+    expect(res.body.startMin).toBe(null)
+  })
+
+  it('forwards a genuinely valid, fully-populated answer', async () => {
+    const shape = { tagId: 'health', durationMin: 60, startMin: 9 * 60, notes: 'Bring the card.' }
+    generateJson.mockResolvedValue(shape)
+    const res = fakeRes()
+    await enrichEventHandler(fakeReq({ body: base }), res)
+    expect(res.body).toEqual(shape)
+  })
+})
+
 describe('ai-schedule', () => {
   const tags = [{ id: 'health', name: 'Health' }]
   const slots = [{ date: '2026-08-25', startMin: 9 * 60, endMin: 11 * 60 }]
@@ -502,7 +618,7 @@ describe('ai-schedule', () => {
   // What the route hands back: the model's "HH:MM" converted to minutes, no
   // taskId, and an (empty) list of anything it supplied that could not be used.
   const { taskId: _validCreateTaskId, startTime: _validCreateStartTime, ...validCreateFields } = validCreate
-  const validCreateOutput = { ...validCreateFields, startMin: 9 * 60, issues: [] }
+  const validCreateOutput = { kind: 'task', ...validCreateFields, startMin: 9 * 60, issues: [] }
   const ask = (items) => ({ status: 'act', reply: null, items })
   /** Runs one item through the handler and returns the one item that came back. */
   async function sanitized(item, body = base) {
@@ -865,7 +981,7 @@ describe('ai-schedule', () => {
       generateJson.mockResolvedValue({ status: 'act', reply: null, items: [{ action: 'remove', taskId: 'existing-1' }] })
       const res = fakeRes()
       await aiScheduleHandler(fakeReq({ body: base }), res)
-      expect(res.body.items).toEqual([{ action: 'remove', taskId: 'existing-1', issues: [] }])
+      expect(res.body.items).toEqual([{ action: 'remove', kind: 'task', taskId: 'existing-1', issues: [] }])
     })
 
     it('drops a remove for a task id that was not in the offered existingTasks list — never invented, never cross-account', async () => {
@@ -898,7 +1014,7 @@ describe('ai-schedule', () => {
       const res = fakeRes()
       await aiScheduleHandler(fakeReq({ body: base }), res)
       expect(res.body.items).toEqual([
-        { action: 'update', taskId: 'existing-1', patch: { notes: 'Bring a towel.' }, issues: [] },
+        { action: 'update', kind: 'task', taskId: 'existing-1', patch: { notes: 'Bring a towel.' }, issues: [] },
       ])
     })
 
@@ -939,7 +1055,7 @@ describe('ai-schedule', () => {
 
     it("moves just the time of a task, keeping the task's own day and length without restating them", async () => {
       const item = await sanitized(update({ startTime: '14:00' }))
-      expect(item).toEqual({ action: 'update', taskId: 'existing-1', patch: { startMin: 14 * 60 }, issues: [] })
+      expect(item).toEqual({ action: 'update', kind: 'task', taskId: 'existing-1', patch: { startMin: 14 * 60 }, issues: [] })
     })
 
     // Regression: free time counted the task's OWN slot as busy, so moving a task
@@ -963,6 +1079,177 @@ describe('ai-schedule', () => {
       const item = await sanitized(update({ startTime: 'soon', notes: 'Bring water.' }))
       expect(item.patch).toEqual({ notes: 'Bring water.' })
       expect(item.issues).toEqual(['time'])
+    })
+  })
+
+  describe('events', () => {
+    const existingEvents = [
+      {
+        id: 'event-1',
+        title: 'Dentist',
+        startDate: '2026-08-25',
+        endDate: '2026-08-25',
+        startMin: 15 * 60,
+        endMin: 16 * 60,
+        tagId: 'health',
+        repeating: false,
+      },
+      {
+        id: 'event-2',
+        title: 'Standup',
+        startDate: '2026-08-24',
+        endDate: '2026-08-24',
+        startMin: 9 * 60,
+        endMin: 9 * 60 + 15,
+        tagId: null,
+        repeating: true,
+      },
+    ]
+    const withEvents = { ...base, existingEvents }
+    const validEvent = {
+      action: 'create',
+      kind: 'event',
+      eventId: null,
+      title: 'Dentist',
+      startDate: '2026-08-26',
+      endDate: null,
+      startTime: '15:00',
+      endTime: '16:00',
+      tagId: 'health',
+      notes: null,
+    }
+
+    it('creates a timed single-day event, minutes converted from HH:MM', async () => {
+      const item = await sanitized(validEvent, withEvents)
+      expect(item).toEqual({
+        action: 'create',
+        kind: 'event',
+        title: 'Dentist',
+        startDate: '2026-08-26',
+        endDate: '2026-08-26',
+        startMin: 900,
+        endMin: 960,
+        tagId: 'health',
+        notes: null,
+        issues: [],
+      })
+    })
+
+    it('creates an all-day event from a date with no times, and a multi-day event from a range', async () => {
+      const holiday = await sanitized({ ...validEvent, title: 'Holiday', startTime: null, endTime: null }, withEvents)
+      expect(holiday).toMatchObject({ startDate: '2026-08-26', endDate: '2026-08-26', startMin: null, endMin: null })
+      const conference = await sanitized(
+        { ...validEvent, title: 'Conference', endDate: '2026-08-28', startTime: null, endTime: null },
+        withEvents,
+      )
+      expect(conference).toMatchObject({ startDate: '2026-08-26', endDate: '2026-08-28', startMin: null, endMin: null })
+    })
+
+    it('strips clock times a multi-day event arrived with, and says so', async () => {
+      const item = await sanitized({ ...validEvent, endDate: '2026-08-28' }, withEvents)
+      expect(item).toMatchObject({ startMin: null, endMin: null })
+      expect(item.issues).toEqual(['time'])
+    })
+
+    // Regression: an event must never be invented onto a guessed day —
+    // addEvent throws without a startDate, and today/tomorrow defaulting is
+    // a task rule. A dateless event item is dropped and counted instead.
+    it('drops a dateless event create rather than guessing its day, and counts it skipped', async () => {
+      generateJson.mockResolvedValue({
+        status: 'act',
+        reply: null,
+        items: [{ ...validEvent, startDate: null }, validCreate],
+      })
+      const res = fakeRes()
+      await aiScheduleHandler(fakeReq({ body: withEvents }), res)
+      expect(res.body.items).toHaveLength(1)
+      expect(res.body.items[0].kind).toBe('task')
+      expect(res.body.skipped).toBe(1)
+    })
+
+    it('updates a non-repeating event by eventId with only the changing fields', async () => {
+      const item = await sanitized(
+        { ...validEvent, action: 'update', eventId: 'event-1', title: null, tagId: null, startDate: null, endDate: null, endTime: null, startTime: '16:00' },
+        withEvents,
+      )
+      expect(item).toEqual({
+        action: 'update',
+        kind: 'event',
+        eventId: 'event-1',
+        patch: { startMin: 960 },
+        issues: [],
+      })
+    })
+
+    it('never updates or removes a repeating event — its id is not an offered target', async () => {
+      for (const action of ['update', 'remove']) {
+        generateJson.mockResolvedValue({
+          status: 'act',
+          reply: null,
+          items: [
+            {
+              ...validEvent,
+              action,
+              eventId: 'event-2',
+              title: 'Daily standup',
+              startDate: null,
+              endDate: null,
+              startTime: '10:00',
+              endTime: null,
+            },
+          ],
+        })
+        const res = fakeRes()
+        await aiScheduleHandler(fakeReq({ body: withEvents }), res)
+        expect(res.body.status).toBe('reply')
+        expect(res.body.items).toEqual([])
+      }
+    })
+
+    it('removes a non-repeating event by eventId', async () => {
+      const item = await sanitized(
+        { ...validEvent, action: 'remove', eventId: 'event-1', title: null, startDate: null, startTime: null, endTime: null, tagId: null },
+        withEvents,
+      )
+      expect(item).toEqual({ action: 'remove', kind: 'event', eventId: 'event-1', issues: [] })
+    })
+
+    it('drops an event update whose merged range would end before it starts, keeping the rest', async () => {
+      // Dentist runs 2026-08-25 → 2026-08-25; an end patch of the 24th would
+      // end it before it starts, so that field alone is dropped (and said),
+      // while the notes change in the same item still lands.
+      const item = await sanitized(
+        {
+          ...validEvent,
+          action: 'update',
+          eventId: 'event-1',
+          startDate: null,
+          endDate: '2026-08-24',
+          startTime: null,
+          endTime: null,
+          tagId: null,
+          title: null,
+          notes: 'Bring the card.',
+        },
+        withEvents,
+      )
+      expect(item.patch).toEqual({ notes: 'Bring the card.' })
+      expect(item.issues).toEqual(['date'])
+    })
+
+    it('suggests events as ideas, and never one repeating an upcoming event', async () => {
+      generateJson.mockResolvedValue({
+        status: 'suggest',
+        reply: 'Ideas',
+        items: [
+          { ...validEvent, title: 'Dentist' },
+          { ...validEvent, title: 'Haircut' },
+        ],
+      })
+      const res = fakeRes()
+      await aiScheduleHandler(fakeReq({ body: withEvents }), res)
+      expect(res.body.items.map((item) => item.title)).toEqual(['Haircut'])
+      expect(res.body.items[0].kind).toBe('event')
     })
   })
 

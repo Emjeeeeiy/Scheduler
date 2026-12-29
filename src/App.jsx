@@ -865,6 +865,20 @@ function AppShell() {
               if (!result) pushError('Could not reach AI — opened with your text as the title.')
               return
             }
+            // An event the sentence describes opens the event form, prefilled
+            // the same way — including with no day found, since the form is
+            // where the person supplies one. Anything else is a task, as the
+            // parser has always returned.
+            if (result.kind === 'event') {
+              openCreateEvent({
+                title: result.title,
+                startDate: result.date ?? undefined,
+                endDate: result.endDate ?? result.date ?? undefined,
+                startMin: result.startMin ?? undefined,
+                endMin: result.endMin ?? undefined,
+              })
+              return
+            }
             openCreate({
               title: result.title,
               date: result.date ?? undefined,
@@ -877,7 +891,7 @@ function AppShell() {
 
       return offers
     },
-    [openCreate, push, pushError, dismiss, paletteActions, emailVerified],
+    [openCreate, openCreateEvent, push, pushError, dismiss, paletteActions, emailVerified],
   )
 
   /* Global search, folded into the palette rather than given a surface of

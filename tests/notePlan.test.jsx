@@ -36,6 +36,8 @@ const schedule = vi.hoisted(() => ({
   toggleDone: vi.fn(),
   addTask: vi.fn(),
   removeTask: vi.fn(),
+  addEvent: vi.fn(),
+  removeEvent: vi.fn(),
   scheduleTask: vi.fn(),
 }))
 const auth = vi.hoisted(() => ({ emailVerified: true }))
@@ -50,6 +52,8 @@ vi.mock('../src/state/ScheduleContext.jsx', () => ({
     toggleDone: schedule.toggleDone,
     addTask: schedule.addTask,
     removeTask: schedule.removeTask,
+    addEvent: schedule.addEvent,
+    removeEvent: schedule.removeEvent,
     scheduleTask: schedule.scheduleTask,
   }),
 }))
@@ -82,10 +86,12 @@ beforeEach(() => {
   for (const fn of Object.values(toast)) fn.mockReset()
   schedule.tasks = {}
   schedule.events = {}
-  for (const key of ['toggleDone', 'addTask', 'removeTask', 'scheduleTask']) schedule[key].mockReset()
+  for (const key of ['toggleDone', 'addTask', 'removeTask', 'addEvent', 'removeEvent', 'scheduleTask']) schedule[key].mockReset()
   let created = 0
   schedule.addTask.mockImplementation(async () => ({ id: `t${++created}` }))
+  schedule.addEvent.mockImplementation(async () => ({ id: `e${++created}` }))
   schedule.removeTask.mockResolvedValue(undefined)
+  schedule.removeEvent.mockResolvedValue(undefined)
   schedule.scheduleTask.mockResolvedValue(undefined)
   auth.emailVerified = true
   ai.notePlanAi.mockReset()
@@ -204,6 +210,43 @@ describe('Plan it', () => {
     expect(sent.text).not.toContain('Pay rent') // done is not a thing to plan
     // And the person is told, where they decide, that it was sent.
     expect(container.querySelector('.note-plan__privacy').textContent).toMatch(/Gemini/)
+  })
+
+  it('adds an event the note names as an event, verbatim, with one Undo that removes it as an event', async () => {
+    ai.notePlanAi.mockResolvedValue([
+      { kind: 'event', title: 'Dentist', date: AFTER, endDate: AFTER, startMin: 900, endMin: 960, durationMin: 60 },
+      { kind: 'event', title: 'Dateless thing', date: null, endDate: null, startMin: 600, endMin: null, durationMin: null },
+    ])
+    const { container } = await openNote()
+    planIt()
+    await waitFor(() => expect(panel(container).querySelector('.day-plan__ai-badge')).toBeTruthy())
+
+    // The dateless event is shown but unticked: Plan it cannot ask which day.
+    const titles = rows(container)
+    expect(titles.map((r) => r.title)).toEqual(['Dentist', 'Dateless thing'])
+    expect(titles.find((r) => r.title === 'Dateless thing').on).toBe(false)
+    expect(panel(container).textContent).toContain('no day in the note')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 to schedule' }))
+    await waitFor(() => expect(schedule.addEvent).toHaveBeenCalledTimes(1))
+    expect(schedule.addEvent).toHaveBeenCalledWith({
+      title: 'Dentist',
+      startDate: AFTER,
+      endDate: AFTER,
+      startMin: 900,
+      endMin: 960,
+      tagId: null,
+      notes: '',
+    })
+    expect(schedule.addTask).not.toHaveBeenCalled()
+
+    await waitFor(() => expect(toast.pushUndo).toHaveBeenCalledTimes(1))
+    expect(toast.pushUndo.mock.calls[0][0]).toBe('Added 1 event to your schedule.')
+    await act(async () => {
+      await toast.pushUndo.mock.calls[0][1]()
+    })
+    expect(schedule.removeEvent).toHaveBeenCalledWith('e1')
+    expect(schedule.removeTask).not.toHaveBeenCalled()
   })
 
   it('keeps the checklist lines, and says so, when AI cannot be reached', async () => {

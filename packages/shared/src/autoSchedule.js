@@ -179,17 +179,23 @@ const isLength = (value) => Number.isInteger(value) && value >= 5 && value <= 24
  * the stated times. A past day is never planned onto: a stated date before today
  * means today.
  *
- * Each row is `{ title, date, startMin, durationMin, kind, duplicate, include }`:
+ * Each row is `{ title, itemKind, date, endDate, startMin, endMin, durationMin,
+ * kind, duplicate, include }`:
  *   kind 'stated'  — the time came from the writer
  *   kind 'fitted'  — placed into free time
  *   kind 'untimed' — the writer's day, but nothing fit: no time yet
  *   kind 'inbox'   — no day stated and nothing fit: undated, like any inbox task
+ *   kind 'event'   — an event row: never fitted (a stated commitment time is
+ *                    kept verbatim, and an all-day/multi-day event has none);
+ *                    an event with no stated day gets `date: null` and
+ *                    `include: false`, because Plan it has no chat to ask in
+ * `itemKind` is 'task' | 'event' — which ScheduleContext write the row feeds.
  * `duplicate` is a task already on that day with the same title — held back
  * (`include: false`) rather than dropped, so it can still be ticked on purpose.
  *
- * @param items    [{ title, date, startMin, durationMin }], each field but
- *                 `title` possibly null — parseQuickAdd's shape, or the AI
- *                 route's
+ * @param items    [{ title, kind, date, endDate, startMin, endMin, durationMin }],
+ *                 each field but `title` possibly null — parseQuickAdd's shape
+ *                 (tasks), or the AI route's (either kind)
  * @param planningDay the day an item with no date of its own is planned on
  * @param today    "today" — nothing is placed before it
  * @param nowMin   the minute of the day it is, for fitting into today
@@ -216,9 +222,15 @@ export function placeNoteTasks(
     rows.push({
       index: rows.length,
       title,
+      itemKind: item.kind === 'event' ? 'event' : 'task',
       statedDate,
       day,
+      endDate:
+        item.kind === 'event' && statedDate && isValidKey(item.endDate) && item.endDate > statedDate
+          ? item.endDate
+          : null,
       startMin: isMinute(item.startMin) ? item.startMin : null,
+      endMin: isMinute(item.endMin) ? item.endMin : null,
       durationMin: isLength(item.durationMin) ? item.durationMin : DEFAULT_DURATION_MIN,
     })
   }
@@ -231,7 +243,10 @@ export function placeNoteTasks(
   const fitted = new Map()
   for (const [day, group] of byDay) {
     const stated = group.filter((row) => row.startMin !== null)
-    const loose = group.filter((row) => row.startMin === null)
+    // Only tasks are ever fitted: an event's stated time is the commitment
+    // itself, and inventing another time for it would falsify it. An event
+    // with no time stated stays untimed (all-day) on its stated day.
+    const loose = group.filter((row) => row.startMin === null && row.itemKind === 'task')
     if (loose.length === 0) continue
 
     const proposals = planDay({
@@ -257,6 +272,43 @@ export function placeNoteTasks(
   // 3. Each row says where it ended up, and whether the day already has it.
   return rows.map((row) => {
     const duplicate = dayItems(row.day).some((existing) => titleKey(existing.title) === titleKey(row.title))
+
+    if (row.itemKind === 'event') {
+      // An event needs the day it happens on; with none stated there is
+      // nothing honest to place it on, so the row is shown unticked with
+      // `date: null` for the panel to explain, never written.
+      if (row.statedDate === null) {
+        return {
+          title: row.title,
+          itemKind: 'event',
+          date: null,
+          endDate: null,
+          startMin: null,
+          endMin: null,
+          durationMin: null,
+          kind: 'event',
+          duplicate: false,
+          include: false,
+        }
+      }
+      const endDate = row.endDate ?? row.statedDate
+      const spanning = endDate > row.statedDate
+      const startMin = spanning ? null : row.startMin
+      const endMin = spanning ? null : row.endMin !== null && startMin !== null && row.endMin > startMin ? row.endMin : null
+      return {
+        title: row.title,
+        itemKind: 'event',
+        date: row.statedDate,
+        endDate,
+        startMin,
+        endMin,
+        durationMin: startMin !== null ? (endMin ?? startMin + 60) - startMin : null,
+        kind: 'event',
+        duplicate,
+        include: !duplicate,
+      }
+    }
+
     let kind
     let date = row.day
     let startMin = null
@@ -272,7 +324,18 @@ export function placeNoteTasks(
       kind = 'inbox'
       date = null
     }
-    return { title: row.title, date, startMin, durationMin: row.durationMin, kind, duplicate, include: !duplicate }
+    return {
+      title: row.title,
+      itemKind: 'task',
+      date,
+      endDate: null,
+      startMin,
+      endMin: null,
+      durationMin: row.durationMin,
+      kind,
+      duplicate,
+      include: !duplicate,
+    }
   })
 }
 
