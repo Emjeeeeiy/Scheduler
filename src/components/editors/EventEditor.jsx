@@ -1,13 +1,21 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSchedule } from '../../state/ScheduleContext.jsx'
+import { useAuth } from '../../state/AuthContext.jsx'
+import { useSettings } from '../../state/SettingsContext.jsx'
 import { useToast } from '../../state/ToastContext.jsx'
-import { minToTimeValue, relativeDayLabel, timeValueToMin } from '@cadence/shared/date.js'
+import { useNow } from '../../lib/useNow.js'
+import { minToTimeValue, relativeDayLabel, timeValueToMin, todayKey } from '@cadence/shared/date.js'
+import { planningSlots } from '@cadence/shared/autoSchedule.js'
 import { recurrenceLabel } from '@cadence/shared/recurrence.js'
 import { useModalA11y } from '../../lib/useModalA11y.js'
+import { enrichEventAi } from '../../lib/aiClient.js'
 import { CloseIcon, RepeatIcon } from '../icons.jsx'
+import { AiSuggestionPanel } from './AiSuggestionPanel.jsx'
 import { EditorKindToggle } from './EditorKindToggle.jsx'
 import { RepeatPicker } from './RepeatPicker.jsx'
+import { TagGlyph } from './TagGlyph.jsx'
 import { TagSelect } from './TagSelect.jsx'
+import { VerifyNotice } from '../shell/VerifyNotice.jsx'
 
 /* Its own component rather than a branch inside TaskEditor. TaskEditor already
    resolves three cases — an ordinary task, the rule behind a repeating one, and
@@ -21,8 +29,11 @@ import { TagSelect } from './TagSelect.jsx'
    rather than a reason to merge the forms — the rule vocabulary is identical,
    everything around it is not. */
 export function EventEditor({ editor, onClose, onChangeKind }) {
-  const { addEvent, updateEvent, removeEvent, restoreItem, tags } = useSchedule()
+  const { addEvent, updateEvent, removeEvent, restoreItem, tags, events, tasksOn, eventsOn } = useSchedule()
+  const { settings } = useSettings()
+  const { emailVerified } = useAuth()
   const { pushError, pushUndo } = useToast()
+  const now = useNow()
   const isEdit = editor.mode === 'edit'
   const source = isEdit ? editor.event : editor.draft
 
@@ -45,6 +56,101 @@ export function EventEditor({ editor, onClose, onChangeKind }) {
   const [tagId, setTagId] = useState(source.tagId ?? '')
   const [repeat, setRepeat] = useState(isSeries ? source.recurrence : null)
   const [saving, setSaving] = useState(false)
+
+  /* AI enrichment, the TaskEditor pattern narrowed to an event's fields: one
+     debounced call per title (cached for this editor's lifetime), asked only
+     when something is still empty and the account may use AI, and offered in
+     a review panel + a tag "Use X?" — never applied silently. The history is
+     this account's own events (titles, tags, lengths — never notes), and the
+     free windows are the picked day's, narrowed by working hours like every
+     other planner suggestion. A single occurrence's day is fixed by its
+     series, so its time counts as already spoken for, exactly as TaskEditor
+     treats a task occurrence. */
+  const filled = {
+    time: isOccurrence || Boolean(startTime),
+    tagId: Boolean(tagId),
+    notes: Boolean(notes.trim()),
+  }
+  const wantsEnrichment = title.trim().length >= 3 && Object.values(filled).some((v) => !v)
+  const shouldEnrich = wantsEnrichment && emailVerified
+  const normalizedTitle = title.trim().toLowerCase()
+  const [enrichCache, setEnrichCache] = useState(() => new Map())
+  const [pendingTitle, setPendingTitle] = useState(null)
+  const cachedEnrichment = shouldEnrich ? enrichCache.get(normalizedTitle) : undefined
+  const isEnriching = shouldEnrich && pendingTitle === normalizedTitle
+  // Content key, not the tags array: a fresh reference on every snapshot would
+  // restart the debounce and fire overlapping requests (TaskEditor's comment
+  // on the same fix has the whole story).
+  const tagsKey = tags.map((t) => `${t.id}:${t.name}`).join('|')
+
+  useEffect(() => {
+    if (!shouldEnrich || enrichCache.has(normalizedTitle)) return undefined
+
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setPendingTitle(normalizedTitle)
+      const forDate = startDate || todayKey()
+      const fromMin = forDate === now.key ? now.min : 0
+      const excludeId = isEdit && !isOccurrence ? editor.event.id : null
+      const dayItems = (key) => [
+        ...tasksOn(key).filter((t) => t.id !== excludeId),
+        ...eventsOn(key).filter(
+          (e) => e.id !== excludeId && Number.isFinite(e.startMin) && e.startDate === e.endDate,
+        ),
+      ]
+      const slots = planningSlots({ dayItems, key: forDate, workingHours: settings.workingHours, fromMin })
+      const history = [...events]
+        .filter((e) => e.id !== excludeId)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 15)
+        .map((e) => ({ title: e.title, tagId: e.tagId, durationMin: e.durationMin, startMin: e.startMin }))
+
+      const result = await enrichEventAi({
+        title: title.trim(),
+        today: todayKey(),
+        tags: tags.map((t) => ({ id: t.id, name: t.name })),
+        slots: slots.map((s) => ({ startMin: s.startMin, endMin: s.endMin })),
+        history,
+        filled,
+      })
+      if (!cancelled) {
+        setEnrichCache((prev) => new Map(prev).set(normalizedTitle, result ? { ...result, forDate } : null))
+        setPendingTitle((prev) => (prev === normalizedTitle ? null : prev))
+      }
+    }, 500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      setPendingTitle((prev) => (prev === normalizedTitle ? null : prev))
+    }
+    // enrichCache deliberately excluded, as in TaskEditor: everything else is
+    // read fresh inside the timer rather than tracked as a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldEnrich, normalizedTitle, title, tagsKey, startDate])
+
+  const aiSuggestedTag =
+    !tagId && cachedEnrichment?.tagId ? (tags.find((t) => t.id === cachedEnrichment.tagId) ?? null) : null
+  const aiTimeSuggestion =
+    !filled.time && cachedEnrichment?.startMin != null && cachedEnrichment?.durationMin
+      ? { date: cachedEnrichment.forDate, startMin: cachedEnrichment.startMin, durationMin: cachedEnrichment.durationMin }
+      : null
+  const aiNotesSuggestion = !filled.notes && cachedEnrichment?.notes ? cachedEnrichment.notes : null
+  const hasAiSuggestions = Boolean(aiTimeSuggestion || aiNotesSuggestion)
+  const [dismissedTitle, setDismissedTitle] = useState(null)
+  const showAiPanel = hasAiSuggestions && dismissedTitle !== normalizedTitle
+
+  function applyAiSuggestions() {
+    if (aiTimeSuggestion) {
+      if (!startDate) setStartDate(aiTimeSuggestion.date)
+      setStartTime(minToTimeValue(aiTimeSuggestion.startMin))
+      const end = aiTimeSuggestion.startMin + aiTimeSuggestion.durationMin
+      // Past the last minute of the day there is no end time to prefill; the
+      // empty field's own reading (one hour) is the honest remainder.
+      setEndTime(end <= 1439 ? minToTimeValue(end) : '')
+    }
+    if (aiNotesSuggestion) setNotes(aiNotesSuggestion)
+    setDismissedTitle(normalizedTitle)
+  }
 
   const titleRef = useRef(null)
   const panelRef = useRef(null)
@@ -174,6 +280,24 @@ export function EventEditor({ editor, onClose, onChangeKind }) {
                   maxLength={200}
                 />
               </label>
+
+              {isEnriching && !showAiPanel && <p className="ai-suggest__thinking">Checking for AI suggestions…</p>}
+
+              {wantsEnrichment && !emailVerified && (
+                <VerifyNotice compact>
+                  Confirm your email address to get AI suggestions — the link is in the email we sent when you signed
+                  up.
+                </VerifyNotice>
+              )}
+
+              {showAiPanel && (
+                <AiSuggestionPanel
+                  time={aiTimeSuggestion}
+                  notes={aiNotesSuggestion}
+                  onApply={applyAiSuggestions}
+                  onDismiss={() => setDismissedTitle(normalizedTitle)}
+                />
+              )}
             </div>
 
             <div className="editor-section">
@@ -268,6 +392,17 @@ export function EventEditor({ editor, onClose, onChangeKind }) {
               <label className="field">
                 <span className="field__label">Tag</span>
                 <TagSelect tags={tags} value={tagId} onChange={setTagId} />
+                {aiSuggestedTag && (
+                  <button
+                    type="button"
+                    className="tag-suggest"
+                    onClick={() => setTagId(aiSuggestedTag.id)}
+                    title="AI suggestion — based on how you've filed similar events"
+                  >
+                    <TagGlyph tag={aiSuggestedTag} variant="swatch" className="tag-swatch tag-swatch--sm" />
+                    Use {aiSuggestedTag.name}?
+                  </button>
+                )}
               </label>
 
               <label className="field">

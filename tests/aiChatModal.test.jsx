@@ -18,8 +18,9 @@
  *   inside it, the assistant as plain text and you as a bubble, a typing
  *   indicator where the answer will appear, a New chat, and no second Close.
  *
- * Tasks only — see api/ai-schedule.js's own comment on why events were
- * dropped from this route entirely.
+ * Tasks and events — every item carries a `kind`, and each kind writes
+ * through its own ScheduleContext functions (addEvent/updateEvent/
+ * removeEvent for events), with one mixed Undo covering the batch.
  *
  * ScheduleContext/ToastContext are mocked rather than provided for real, the
  * same reasoning taskEditorEnrichment.test.jsx already uses: a real
@@ -37,6 +38,9 @@ import { aiScheduleAi } from '../src/lib/aiClient.js'
 const addTask = vi.fn(async (draft) => ({ id: `task-${draft.title}` }))
 const updateTask = vi.fn(async () => {})
 const removeTask = vi.fn(async () => {})
+const addEvent = vi.fn(async (draft) => ({ id: `event-${draft.title}` }))
+const updateEvent = vi.fn(async () => {})
+const removeEvent = vi.fn(async () => {})
 const restoreItem = vi.fn(async () => {})
 const pushUndo = vi.fn()
 const pushError = vi.fn()
@@ -88,10 +92,16 @@ vi.mock('../src/state/ScheduleContext.jsx', () => ({
     addTask,
     updateTask,
     removeTask,
+    addEvent,
+    updateEvent,
+    removeEvent,
     restoreItem,
     tags: [{ id: 'health', name: 'Health' }],
     get tasks() {
       return mockTasks
+    },
+    get events() {
+      return mockEvents
     },
     tasksOn: () => mockDayItems,
     eventsOn: () => mockEvents,
@@ -296,6 +306,132 @@ describe('AiChatModal', () => {
     expect(updateTask).toHaveBeenLastCalledWith('task-1', { startMin: 420 })
   })
 
+  it('a create event writes via addEvent with the event fields, and undo removes it', async () => {
+    aiScheduleAi.mockResolvedValue({
+      status: 'act',
+      reply: null,
+      items: [
+        {
+          action: 'create',
+          kind: 'event',
+          title: 'Dentist',
+          startDate: '2027-08-25',
+          endDate: '2027-08-25',
+          startMin: 900,
+          endMin: 960,
+          tagId: 'health',
+          notes: null,
+        },
+      ],
+    })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('dentist tomorrow at 3')
+    await act(async () => {
+      send()
+    })
+
+    expect(addEvent).toHaveBeenCalledWith({
+      title: 'Dentist',
+      startDate: '2027-08-25',
+      endDate: '2027-08-25',
+      startMin: 900,
+      endMin: 960,
+      tagId: 'health',
+      notes: '',
+    })
+    expect(addTask).not.toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.click(undoButton())
+    })
+    expect(removeEvent).toHaveBeenCalledWith('event-Dentist')
+    expect(removeTask).not.toHaveBeenCalled()
+  })
+
+  it('an update event patches via updateEvent by eventId, and undo writes back its pre-patch values', async () => {
+    mockEvents = [
+      {
+        id: 'event-1',
+        title: 'Dentist',
+        startDate: '2027-08-25',
+        endDate: '2027-08-25',
+        startMin: 900,
+        endMin: 960,
+        tagId: null,
+        recurrence: null,
+        createdAt: 1,
+      },
+    ]
+    aiScheduleAi.mockResolvedValue({
+      status: 'act',
+      reply: null,
+      items: [{ action: 'update', kind: 'event', eventId: 'event-1', patch: { startMin: 960 } }],
+    })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('move my dentist appointment to 4pm')
+    await act(async () => {
+      send()
+    })
+
+    expect(updateEvent).toHaveBeenCalledWith('event-1', { startMin: 960 })
+    // The second turn's payload offers the event as a target, flagged as
+    // non-repeating — the server builds its eligible map from exactly this.
+    const sent = aiScheduleAi.mock.calls[0][0]
+    expect(sent.existingEvents).toEqual([
+      {
+        id: 'event-1',
+        title: 'Dentist',
+        startDate: '2027-08-25',
+        endDate: '2027-08-25',
+        startMin: 900,
+        endMin: 960,
+        tagId: null,
+        repeating: false,
+      },
+    ])
+
+    await act(async () => {
+      fireEvent.click(undoButton())
+    })
+    expect(updateEvent).toHaveBeenLastCalledWith('event-1', { startMin: 900 })
+  })
+
+  it('a remove event waits for confirmation naming the event, and undo restores it as an event', async () => {
+    mockEvents = [
+      {
+        id: 'event-1',
+        title: 'Conference',
+        startDate: '2027-08-28',
+        endDate: '2027-08-30',
+        startMin: null,
+        endMin: null,
+        tagId: null,
+        recurrence: null,
+        createdAt: 1,
+      },
+    ]
+    aiScheduleAi.mockResolvedValue({
+      status: 'act',
+      reply: null,
+      items: [{ action: 'remove', kind: 'event', eventId: 'event-1' }],
+    })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('cancel the conference')
+    await act(async () => {
+      send()
+    })
+
+    expect(screen.getByText('Remove 1 event: “Conference”?')).toBeTruthy()
+    expect(removeEvent).not.toHaveBeenCalled()
+    await confirmRemoval()
+    expect(removeEvent).toHaveBeenCalledWith('event-1')
+
+    await act(async () => {
+      fireEvent.click(undoButton())
+    })
+    expect(restoreItem).toHaveBeenCalledWith('event', 'event-1')
+  })
+
   it('a mixed batch (create + remove in one turn) applies both and reports both in one summary, with one Undo that reverses both', async () => {
     mockTasks = [{ id: 'task-2', title: 'Old thing', date: null, startMin: null, durationMin: null, tagId: null, done: false, createdAt: 1 }]
     aiScheduleAi.mockResolvedValue({
@@ -496,7 +632,7 @@ describe('the chat layout', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Good evening' })).toBeTruthy()
     expect(
       screen.getByText(
-        /Ask me to add, move or clear tasks, to explain how anything in Cadence works — or for ideas when you're stuck\. I'll check before deleting anything\./,
+        /Ask me to add, move or clear tasks and events, to explain how anything in Cadence works — or for ideas when you're stuck\. I'll check before deleting anything\./,
       ),
     ).toBeTruthy()
     const examples = within(screen.getByRole('list', { name: 'Examples' })).getAllByRole('button')

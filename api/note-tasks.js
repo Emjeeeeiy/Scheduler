@@ -3,9 +3,12 @@
  * Backs the Journal's "Plan it": someone wrote freely in a note — "I should call
  * Ana tomorrow afternoon, and get the 2-hour workout in" — and pressed one
  * explicit button. This reads that text and returns the things the writer
- * actually means to do, as `{ title, date, startMin, durationMin }` (every field
- * but the title null when not stated) — parse-task's own shape, so the caller
- * places them with the same machinery either source feeds.
+ * actually means to do, as `{ kind, title, date, endDate, startMin, endMin,
+ * durationMin }` (every field but the title null when not stated) — parse-task's
+ * own shape, so the caller places them with the same machinery either source
+ * feeds. `kind` separates tickable work from commitments that happen: an
+ * event must carry its day here (there is no chat to ask in), so a dateless
+ * event is dropped rather than invented onto the note's day.
  *
  * This is the one route that is sent what someone WROTE rather than the title of
  * a task, so it is held to the same rules as the others and a few more:
@@ -36,11 +39,15 @@ const HORIZON_DAYS = 365
 const SYSTEM_INSTRUCTION = `You read a person's private journal note and pick out the things they actually intend to do.
 The note is given as plain lines. "[ ] " marks an unchecked checklist item and "- " a bullet; most lines are ordinary writing.
 Return only concrete actions the writer means to take: "call Ana", "send the report", "2-hour workout". Do not return reflections, feelings, things already done or in the past tense, vague wishes ("be healthier"), or things other people are going to do.
-Keep the writer's own wording for each title, short and without the date or time words. Never invent a task that is not in the note, and never combine two into one.
-"day" is the day the note belongs to and "today" is the real date; resolve every relative date ("tomorrow", "Friday", "next week") against "day". date must be an ISO date YYYY-MM-DD, or null if no day was stated or implied.
-startMin is minutes after local midnight (0-1439), or null if no time of day was stated. durationMin is the length in minutes, or null if none was stated.
+Keep the writer's own wording for each title, short and without the date or time words. Never invent a task or event that is not in the note, and never combine two into one.
+kind is "event" when the thing is a commitment that happens rather than work to get done ("dentist Friday at 3", "flight to Lisbon on the 12th", "conference Friday to Sunday", "holiday next week") and "task" for tickable work ("call Ana", "buy tickets"). Checklist lines are tasks. When unclear, choose "task".
+"day" is the day the note belongs to and "today" is the real date; resolve every relative date ("tomorrow", "Friday", "next week") against "day". date must be an ISO date YYYY-MM-DD, or null if no day was stated or implied. An event always needs its date: return an event only when a day is stated, never one with a null date.
+endDate (events only) is the last day of a stated range, or null for a single-day event or a task.
+startMin is minutes after local midnight (0-1439), or null if no time of day was stated. A multi-day event has no clock times, so both are null.
+endMin (events only) is the end minute of a timed single-day event, or null when no end was stated (the app then treats it as one hour).
+durationMin (tasks only) is the length in minutes, or null if none was stated. For events put the length in endMin instead.
 Never guess a field you are not reasonably confident about: null is the honest answer far more often than a wrong guess is a helpful one.
-Return at most ${NOTE_PLAN_LIMIT} tasks, in the order they appear. An empty list is the right answer when the note holds nothing to do.`
+Return at most ${NOTE_PLAN_LIMIT} things, in the order they appear. An empty list is the right answer when the note holds nothing to do.`
 
 const SCHEMA = {
   type: 'object',
@@ -50,12 +57,15 @@ const SCHEMA = {
       items: {
         type: 'object',
         properties: {
+          kind: { type: ['string', 'null'] },
           title: { type: 'string' },
           date: { type: ['string', 'null'] },
+          endDate: { type: ['string', 'null'] },
           startMin: { type: ['integer', 'null'] },
+          endMin: { type: ['integer', 'null'] },
           durationMin: { type: ['integer', 'null'] },
         },
-        required: ['title', 'date', 'startMin', 'durationMin'],
+        required: ['kind', 'title', 'date', 'endDate', 'startMin', 'endMin', 'durationMin'],
       },
     },
   },
@@ -89,7 +99,33 @@ function sanitize(result, { today }) {
     const startMin = Number.isInteger(raw.startMin) && raw.startMin >= 0 && raw.startMin <= 1439 ? raw.startMin : null
     const durationMin =
       Number.isInteger(raw.durationMin) && raw.durationMin >= 5 && raw.durationMin <= 12 * 60 ? raw.durationMin : null
-    tasks.push({ title, date, startMin, durationMin })
+
+    if (raw.kind === 'event') {
+      // No day, no event: Plan it has no conversation to ask in, and placing
+      // a commitment on the note's day by guess would falsify it. Dropped
+      // here; the caller never learns it existed, which the prompt's "only
+      // when a day is stated" already aims to prevent.
+      if (!date) continue
+      let endDate =
+        typeof raw.endDate === 'string' && isRealDay(raw.endDate) && raw.endDate > date ? raw.endDate : date
+      if (endDate > addDays(date, 365)) endDate = addDays(date, 365)
+      const spanning = endDate > date
+      let endMin =
+        !spanning && Number.isInteger(raw.endMin) && raw.endMin >= 0 && raw.endMin <= 1439 ? raw.endMin : null
+      if (endMin !== null && startMin !== null && endMin <= startMin) endMin = null
+      tasks.push({
+        kind: 'event',
+        title,
+        date,
+        endDate,
+        startMin: spanning ? null : startMin,
+        endMin,
+        durationMin: !spanning && startMin !== null ? (endMin ?? startMin + 60) - startMin : null,
+      })
+      continue
+    }
+
+    tasks.push({ kind: 'task', title, date, endDate: null, startMin, endMin: null, durationMin })
   }
   return { tasks }
 }

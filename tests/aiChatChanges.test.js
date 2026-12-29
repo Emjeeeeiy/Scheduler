@@ -237,6 +237,70 @@ describe('describeChanges — the other notes', () => {
   })
 })
 
+describe('describeChanges — events', () => {
+  const DENTIST = {
+    id: 'e1',
+    title: 'Dentist',
+    startDate: '2026-08-25',
+    endDate: '2026-08-25',
+    startMin: 15 * 60,
+    endMin: 16 * 60,
+    tagId: 'health',
+  }
+  const evCreate = (fields = {}) => ({
+    action: 'create',
+    kind: 'event',
+    title: 'Dentist',
+    startDate: '2026-08-25',
+    endDate: '2026-08-25',
+    startMin: 15 * 60,
+    endMin: 16 * 60,
+    tagId: 'health',
+    notes: null,
+    issues: [],
+    ...fields,
+  })
+  const evOne = (item, extra = {}) => one(item, { events: [DENTIST], ...extra })
+
+  it('a created timed event reads with its range, length and tag, and says "event" to the next request', () => {
+    const row = evOne(evCreate())
+    assert.equal(row.kind, 'event')
+    assert.deepEqual(row.meta, ['Tomorrow', '3:00–4:00 PM', '1h'])
+    assert.equal(row.tag.name, 'Health')
+    assert.equal(row.context, 'Created event "Dentist" on 2026-08-25 at 15:00 for 60 min.')
+  })
+
+  it('an all-day event says "All day" where a task says "No time set"', () => {
+    const row = evOne(evCreate({ startMin: null, endMin: null }))
+    assert.deepEqual(row.meta, ['Tomorrow', 'All day'])
+    assert.equal(row.context, 'Created event "Dentist" on 2026-08-25 all day.')
+  })
+
+  it('a multi-day event names both days and has no clock time', () => {
+    const row = evOne(evCreate({ title: 'Conference', endDate: '2026-08-27', startMin: null, endMin: null }))
+    assert.deepEqual(row.meta, ['Tue, Aug 25 – Thu, Aug 27', 'All day'])
+    assert.equal(row.context, 'Created event "Conference" from 2026-08-25 to 2026-08-27 all day.')
+  })
+
+  it('a changed event separates its start and end days and times', () => {
+    const row = evOne(
+      { action: 'update', kind: 'event', eventId: 'e1', patch: { startMin: 16 * 60, endDate: '2026-08-26' }, issues: [] },
+    )
+    assert.deepEqual(row.changes, [
+      'Ends: Tomorrow → Wed, Aug 26',
+      'Start time: 3:00 PM → 4:00 PM',
+    ])
+    assert.equal(row.context, 'Changed event "Dentist": end day to 2026-08-26, start to 16:00.')
+  })
+
+  it('a removed event names its days and says "event" to the next request', () => {
+    const row = evOne({ action: 'remove', kind: 'event', eventId: 'e1', issues: [] })
+    assert.equal(row.title, 'Dentist')
+    assert.deepEqual(row.meta, ['Tomorrow', '3:00 PM'])
+    assert.equal(row.context, 'Removed event "Dentist".')
+  })
+})
+
 describe('skippedNote', () => {
   it('says nothing when nothing was left out, or when the count is not a count', () => {
     for (const none of [0, undefined, null, -1, 1.5, Number.NaN, '2']) assert.equal(skippedNote(none), null)

@@ -17,6 +17,11 @@ import { useNoteScheduleTools } from './NoteScheduleTools.jsx'
  */
 
 function Where({ row }) {
+  if (row.itemKind === 'event') {
+    if (!row.date) return 'No day'
+    if (row.startMin === null) return 'All day'
+    return minToLabel(row.startMin)
+  }
   if (row.kind === 'inbox') return 'Inbox'
   if (row.startMin === null) return 'No time'
   return minToLabel(row.startMin)
@@ -81,7 +86,14 @@ export function NotePlanPanel() {
       {rows.length > 0 && (
         <ul className="day-plan__list">
           {rows.map((row, index) => {
-            const label = `${row.title}, ${row.kind === 'inbox' ? 'to the inbox' : row.startMin === null ? 'no time yet' : `at ${minToLabel(row.startMin)}`}`
+            const label =
+              row.itemKind === 'event'
+                ? !row.date
+                  ? `${row.title}, an event with no day — not added`
+                  : row.startMin === null
+                    ? `${row.title}, an all-day event`
+                    : `${row.title}, an event at ${minToLabel(row.startMin)}`
+                : `${row.title}, ${row.kind === 'inbox' ? 'to the inbox' : row.startMin === null ? 'no time yet' : `at ${minToLabel(row.startMin)}`}`
             return (
               <li key={`${index}-${row.title}`} className={`day-plan__row${row.include ? '' : ' day-plan__row--off'}`}>
                 <input
@@ -97,13 +109,23 @@ export function NotePlanPanel() {
                 </span>
                 <span className="day-plan__title" title={row.title}>
                   {row.title}
-                  {row.duplicate ? (
+                  {row.itemKind === 'event' && !row.date ? (
+                    <span className="note-plan__flag"> · Event · no day in the note, so it won’t be added</span>
+                  ) : row.duplicate ? (
                     <span className="note-plan__flag"> · already on {formatDayLabel(row.date ?? day)}</span>
+                  ) : row.itemKind === 'event' && row.endDate && row.endDate > row.date ? (
+                    <span className="note-plan__flag">
+                      {' '}
+                      · Event · {formatDayLabel(row.date)} – {formatDayLabel(row.endDate)}
+                    </span>
                   ) : row.date && row.date !== day ? (
                     <span className="note-plan__flag"> · {formatDayLabel(row.date)}</span>
                   ) : null}
+                  {row.itemKind === 'event' && row.date && row.endDate && row.endDate === row.date && !row.duplicate ? (
+                    <span className="note-plan__flag"> · Event</span>
+                  ) : null}
                 </span>
-                <span className="day-plan__length">{durationLabel(row.durationMin)}</span>
+                <span className="day-plan__length">{row.durationMin ? durationLabel(row.durationMin) : ''}</span>
               </li>
             )
           })}

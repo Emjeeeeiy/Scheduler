@@ -26,6 +26,7 @@ export const CAPS = {
   planTasks: 100,
   taskTitle: 200,
   existingTasks: 40,
+  existingEvents: 40,
   messages: 12,
   // The first word of an account's display name, so the chat can greet someone by
   // name. Nothing longer is a first name worth sending.
@@ -132,6 +133,38 @@ export function readExistingTasks(raw) {
       startMin: finiteOrNull(task.startMin),
       durationMin: finiteOrNull(task.durationMin),
       tagId: isId(task.tagId) ? task.tagId : null,
+    }))
+}
+
+/** The AI chat's upcoming events — the only events an update or removal may
+    name. `repeating` is kept (as a plain boolean) only so the prompt can say
+    which ones exist but must be left to the editor; the route's sanitizer
+    builds its eligible map from the non-repeating ones alone, so an id the
+    model lifts from the repeating list is dropped like any invented id. */
+export function readExistingEvents(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(
+      (event) =>
+        isId(event?.id) &&
+        typeof event?.title === 'string' &&
+        (event.startDate === null ||
+          event.startDate === undefined ||
+          (typeof event.startDate === 'string' && ISO_DATE.test(event.startDate))) &&
+        (event.endDate === null ||
+          event.endDate === undefined ||
+          (typeof event.endDate === 'string' && ISO_DATE.test(event.endDate))),
+    )
+    .slice(0, CAPS.existingEvents)
+    .map((event) => ({
+      id: event.id,
+      title: clip(event.title, CAPS.taskTitle),
+      startDate: event.startDate ?? null,
+      endDate: event.endDate ?? null,
+      startMin: finiteOrNull(event.startMin),
+      endMin: finiteOrNull(event.endMin),
+      tagId: isId(event.tagId) ? event.tagId : null,
+      repeating: event.repeating === true || Boolean(event.recurrence),
     }))
 }
 

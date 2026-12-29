@@ -22,8 +22,9 @@ export async function suggestTagAi({ title, tags }) {
   return result?.tagId ?? null
 }
 
-/** @return `{ title, date, startMin, durationMin }` (parseQuickAdd's own
-    shape) or null if the call didn't complete. */
+/** @return `{ kind, title, date, endDate, startMin, endMin, durationMin }`
+    (parseQuickAdd's own shape, plus the event twin's end fields) or null if
+    the call didn't complete. `kind` 'event' opens the event editor. */
 export async function parseTaskAi({ text, today }) {
   return callApi('/api/parse-task', { text, today }, { timeoutMs: 12000 })
 }
@@ -48,8 +49,18 @@ export async function enrichTaskAi(payload) {
   return callApi('/api/enrich-task', payload, { timeoutMs: 12000 })
 }
 
-/** @return `[{ title, date, startMin, durationMin }]` — the things a journal
-    note says its writer means to do, every field but the title nullable —
+/** The event twin of enrichTaskAi: `{ tagId, durationMin, startMin, notes }`,
+    every field independently nullable, validated server-side against the
+    real tags and free windows this request sent — or null if the call didn't
+    complete. `durationMin` is the suggested length; the event form turns a
+    suggested start + length into its end-time field. */
+export async function enrichEventAi(payload) {
+  return callApi('/api/enrich-event', payload, { timeoutMs: 12000 })
+}
+
+/** @return `[{ kind, title, date, endDate, startMin, endMin, durationMin }]`
+    — the things a journal note says its writer means to do, every field but
+    the title nullable (an event row always carries its date) —
     already rebuilt and range-checked server-side (api/note-tasks.js), or null
     if the call didn't complete. An EMPTY list is a real answer ("nothing to
     plan in this note") and is deliberately not null: the caller tells "the AI
