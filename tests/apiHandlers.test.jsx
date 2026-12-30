@@ -35,7 +35,10 @@ import suggestTagHandler from '../api/suggest-tag.js'
 import parseTaskHandler from '../api/parse-task.js'
 import planDayHandler from '../api/plan-day.js'
 import enrichTaskHandler from '../api/enrich-task.js'
-import enrichEventHandler from '../api/enrich-event.js'
+// enrich-event is served by the enrich-task function (vercel.json rewrites
+// the URL; `kind: 'event'` in the payload selects the event branch) — one
+// function for both, to stay within Vercel's 12-function Hobby limit.
+const enrichEventHandler = enrichTaskHandler
 import aiScheduleHandler from '../api/ai-schedule.js'
 import noteTasksHandler from '../api/note-tasks.js'
 
@@ -552,7 +555,7 @@ describe('enrich-task', () => {
 describe('enrich-event', () => {
   const tags = [{ id: 'health', name: 'Health' }]
   const slots = [{ startMin: 9 * 60, endMin: 11 * 60 }]
-  const base = { title: 'Dentist appointment', today: '2026-08-24', tags, slots }
+  const base = { title: 'Dentist appointment', today: '2026-08-24', tags, slots, kind: 'event' }
 
   it('400s when title is missing', async () => {
     const res = fakeRes()

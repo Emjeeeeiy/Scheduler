@@ -4,6 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
+    { "source": "/api/enrich-event", "destination": "/api/enrich-task" },
     { "source": "/mcp", "destination": "/api/mcp" },
     { "source": "/mcp/k/:key", "destination": "/api/mcp?key=:key" },
     { "source": "/((?!api/|@)[^.]*)", "destination": "/index.html" }

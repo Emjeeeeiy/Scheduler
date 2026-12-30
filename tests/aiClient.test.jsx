@@ -181,7 +181,9 @@ describe('aiClient — the shared fall-back-to-null contract', () => {
 
     expect(result).toEqual(shape)
     expect(fetch.mock.calls[0][0]).toBe('/api/enrich-event')
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(payload)
+    // kind is added by the wrapper: it is what routes this payload to the
+    // event branch of the shared enrich function (see api/enrich-task.js).
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ ...payload, kind: 'event' })
   })
 
   it('enrichEventAi falls back to null on a 429, same as every other AI call', async () => {

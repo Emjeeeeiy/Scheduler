@@ -53,9 +53,12 @@ export async function enrichTaskAi(payload) {
     every field independently nullable, validated server-side against the
     real tags and free windows this request sent — or null if the call didn't
     complete. `durationMin` is the suggested length; the event form turns a
-    suggested start + length into its end-time field. */
+    suggested start + length into its end-time field. The URL is rewritten to
+    the enrich-task function in vercel.json (one function for both, to stay
+    within Vercel's 12-function Hobby limit); `kind` tells it which editor is
+    asking. */
 export async function enrichEventAi(payload) {
-  return callApi('/api/enrich-event', payload, { timeoutMs: 12000 })
+  return callApi('/api/enrich-event', { ...payload, kind: 'event' }, { timeoutMs: 12000 })
 }
 
 /** @return `[{ kind, title, date, endDate, startMin, endMin, durationMin }]`
