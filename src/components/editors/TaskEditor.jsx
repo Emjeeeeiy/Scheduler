@@ -4,8 +4,13 @@ import { useAuth } from '../../state/AuthContext.jsx'
 import { useSettings } from '../../state/SettingsContext.jsx'
 import { useToast } from '../../state/ToastContext.jsx'
 import { useNow } from '../../lib/useNow.js'
-import { minToLabel, minToTimeValue, relativeDayLabel, timeValueToMin, todayKey } from '@cadence/shared/date.js'
-import { recurrenceLabel } from '@cadence/shared/recurrence.js'
+import { formatDayLabel, minToLabel, minToTimeValue, relativeDayLabel, timeValueToMin, todayKey } from '@cadence/shared/date.js'
+import {
+  nextOccurrenceOnOrAfter,
+  normalizeRecurrence,
+  recurrenceForMove,
+  recurrenceLabel,
+} from '@cadence/shared/recurrence.js'
 import { TASK_PRIORITIES } from '@cadence/shared/normalize.js'
 import { planningSlots, suggestSlots } from '@cadence/shared/autoSchedule.js'
 import { buildTagModel, suggestTag } from '@cadence/shared/suggestTag.js'
@@ -17,6 +22,7 @@ import { TagGlyph } from './TagGlyph.jsx'
 import { BlockedByPicker } from './BlockedByPicker.jsx'
 import { EditorKindToggle } from './EditorKindToggle.jsx'
 import { RepeatPicker } from './RepeatPicker.jsx'
+import { SeriesScopeField } from './SeriesScopeField.jsx'
 import { SubtaskList } from './SubtaskList.jsx'
 import { TagSelect } from './TagSelect.jsx'
 import { VerifyNotice } from '../shell/VerifyNotice.jsx'
@@ -34,7 +40,7 @@ function durationOption(min) {
 /** Create and edit share one form: the fields are identical, and keeping them
     together means a change to the time model can only be made in one place. */
 export function TaskEditor({ editor, onClose, onEditTask, onChangeKind }) {
-  const { addTask, updateTask, removeTask, restoreItem, addTemplate, tags, tasks, getSeries, tasksOn, eventsOn } =
+  const { addTask, updateTask, removeTask, restoreItem, splitTaskSeries, addTemplate, tags, tasks, getSeries, tasksOn, eventsOn } =
     useSchedule()
   const { settings } = useSettings()
   // AI suggestions run on our servers, which only answer a confirmed email
@@ -64,6 +70,10 @@ export function TaskEditor({ editor, onClose, onEditTask, onChangeKind }) {
   const [blockedBy, setBlockedBy] = useState(source.blockedBy ?? [])
   const [subtasks, setSubtasks] = useState(source.subtasks ?? [])
   const [repeat, setRepeat] = useState(isSeries ? source.recurrence : null)
+  // Which part of the series a save applies to — the historical defaults
+  // (one day for an occurrence, all of it for the series) until the person
+  // chooses the split instead. See SeriesScopeField.
+  const [scope, setScope] = useState(isSeries ? 'all' : 'this')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -236,6 +246,39 @@ export function TaskEditor({ editor, onClose, onEditTask, onChangeKind }) {
   const panelRef = useRef(null)
   useModalA11y(panelRef, { onClose, initialFocusRef: titleRef })
 
+  /* What "this and following" will do, computed from the form as it stands:
+     the new rule (for an occurrence, the series rule moved to the day in the
+     Date field; for the series, the picker rule) and its first occurrence on
+     or after the split point. */
+  function followingPreview() {
+    const fromKey = isOccurrence ? source.occurrenceDate : todayKey()
+    const rule = isOccurrence
+      ? recurrenceForMove(source.recurrence, source.occurrenceDate, date || source.occurrenceDate)
+      : repeat
+        ? normalizeRecurrence({ ...repeat, anchor: date || todayKey() }, date || todayKey())
+        : null
+    if (!rule) return 'The repeat ends here; earlier days stay as they were.'
+    const first = nextOccurrenceOnOrAfter(rule, fromKey)
+    return first
+      ? `Earlier days stay as they were. From ${formatDayLabel(first)}: ${recurrenceLabel(rule).toLowerCase()}.`
+      : 'Earlier days stay as they were.'
+  }
+
+  /* One Undo for a split: take the new series down (soft-delete, so it is
+     recoverable from Trash) and put the old document's rule and exceptions
+     back exactly as they were. */
+  function offerSplitUndo(result, message) {
+    pushUndo(message, async () => {
+      try {
+        if (result.newId) await removeTask(result.newId)
+        await updateTask(result.id, result.previous)
+      } catch (caught) {
+        console.error('Could not undo the series change.', caught)
+        pushError('Could not undo that series change.')
+      }
+    })
+  }
+
   async function onSubmit(event) {
     event.preventDefault()
     if (saving) return
@@ -271,7 +314,30 @@ export function TaskEditor({ editor, onClose, onEditTask, onChangeKind }) {
 
     setSaving(true)
     try {
-      if (isEdit) await updateTask(editor.task.id, payload)
+      if (isEdit && scope === 'following') {
+        const result = isOccurrence
+          ? await splitTaskSeries(source.seriesId, {
+              fromKey: source.occurrenceDate,
+              patch: payload,
+              recurrence: recurrenceForMove(
+                source.recurrence,
+                source.occurrenceDate,
+                nextDate ?? source.occurrenceDate,
+              ),
+            })
+          : await splitTaskSeries(editor.task.id, {
+              fromKey: todayKey(),
+              patch: payload,
+              recurrence: payload.recurrence ?? null,
+            })
+        if (!result) throw new Error('Could not split the series.')
+        offerSplitUndo(
+          result,
+          isOccurrence
+            ? `Changed from ${formatDayLabel(source.occurrenceDate)} onward.`
+            : 'Changed from today onward.',
+        )
+      } else if (isEdit) await updateTask(editor.task.id, payload)
       else await addTask(payload)
       onClose()
     } catch (caught) {
@@ -377,8 +443,18 @@ export function TaskEditor({ editor, onClose, onEditTask, onChangeKind }) {
             <div className="series-note">
               <RepeatIcon className="series-note__mark" />
               <span className="series-note__text">
-                One day of a repeating task. Saving changes this day only and leaves the rest of{' '}
-                <strong>{recurrenceLabel(source.recurrence).toLowerCase()}</strong> alone.
+                One day of a repeating task.{' '}
+                {scope === 'following' ? (
+                  <>
+                    Saving splits <strong>{recurrenceLabel(source.recurrence).toLowerCase()}</strong> here: earlier
+                    days stay, this day and later ones get your changes.
+                  </>
+                ) : (
+                  <>
+                    Saving changes this day only and leaves the rest of{' '}
+                    <strong>{recurrenceLabel(source.recurrence).toLowerCase()}</strong> alone.
+                  </>
+                )}
               </span>
               {series && onEditTask && (
                 <button
@@ -593,6 +669,31 @@ export function TaskEditor({ editor, onClose, onEditTask, onChangeKind }) {
                       : repeat
                         ? `${recurrenceLabel(repeat)}, from ${relativeDayLabel(date).toLowerCase()} on. Tick off, move, or delete any single day without touching the rest.`
                         : 'Happens once, on the day above.'
+                  }
+                />
+              )}
+
+              {isEdit && (isOccurrence || isSeries) && (
+                <SeriesScopeField
+                  value={scope}
+                  onChange={setScope}
+                  options={
+                    isOccurrence
+                      ? [
+                          { value: 'this', label: 'Only this day' },
+                          { value: 'following', label: 'This and following' },
+                        ]
+                      : [
+                          { value: 'all', label: 'All occurrences' },
+                          { value: 'following', label: 'From today onward' },
+                        ]
+                  }
+                  hint={
+                    scope === 'following'
+                      ? followingPreview()
+                      : isOccurrence
+                        ? 'The rest of the series keeps its day, time and ticks.'
+                        : 'Every day this task ever had, past days included, gets these changes.'
                   }
                 />
               )}

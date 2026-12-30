@@ -233,6 +233,8 @@ export const mockValue = {
   getEventSeries: (id) => eventSeries.find((e) => e.id === id) ?? null,
   addTask: noop,
   updateTask: noop,
+  splitTaskSeries: noop,
+  splitEventSeries: noop,
   toggleDone: noop,
   removeTask: noop,
   scheduleTask: noop,

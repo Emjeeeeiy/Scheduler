@@ -8,6 +8,8 @@ import { FULL_DAY_END, FULL_DAY_START, hourMarks, visibleWindow } from '@cadence
 import { HEAVY_DAY_MIN, dayStats } from '@cadence/shared/stats.js'
 import { packSpans } from '@cadence/shared/spans.js'
 import { DRAG_EVENT, DRAG_TASK, hasDrag, readDrag } from '../../lib/dnd.js'
+import { occurrenceMoveSplit, seriesMoveQuestion } from '../../lib/seriesDragScope.js'
+import { useSeriesScope } from '../shell/seriesScope.js'
 import { useCoarsePointer } from '../../lib/useCoarsePointer.js'
 import { gridOpenMinute, useGridScroll } from '../../lib/useGridScroll.js'
 import {
@@ -35,7 +37,9 @@ const HOUR_HEIGHT = 52
 const ALLDAY_BUDGET = 4
 
 export function WeekGrid({ focusKey, onEdit, onCreate, onEditEvent, onCreateEvent, onFocusDay }) {
-  const { tasksOn, eventsInRange, eventsOn, getTag, scheduleTask, moveEvent } = useSchedule()
+  const { tasksOn, eventsInRange, eventsOn, getTag, scheduleTask, splitTaskSeries, splitEventSeries, getSeries, getEventSeries, moveEvent } =
+    useSchedule()
+  const askScope = useSeriesScope()
   const { pushError } = useToast()
   const { settings } = useSettings()
   const { byDay: dayNotes } = useDayNotes()
@@ -116,6 +120,26 @@ export function WeekGrid({ focusKey, onEdit, onCreate, onEditEvent, onCreateEven
       const payload = readDrag(event, DRAG_EVENT)
       if (!payload?.id) return
       try {
+        // A repeating occurrence dropped on another weekday may split the
+        // series from the dragged day onward — asked, never assumed. No
+        // dialog provider (tests/smoke) reads as 'this', the old detach.
+        const target = occurrenceMoveSplit({
+          id: payload.id,
+          getSeries: getEventSeries,
+          toKey: addDays(key, -(payload.grabOffsetDays ?? 0)),
+        })
+        if (target) {
+          const answer = askScope ? await askScope(seriesMoveQuestion(target, 'event')) : 'this'
+          if (answer === 'cancel') return
+          if (answer === 'following') {
+            await splitEventSeries(target.seriesId, {
+              fromKey: target.fromKey,
+              patch: {},
+              recurrence: target.recurrence,
+            })
+            return
+          }
+        }
         await moveEvent(payload.id, key, payload.grabOffsetDays ?? 0)
       } catch (caught) {
         console.error('Could not move event.', caught)
@@ -129,6 +153,19 @@ export function WeekGrid({ focusKey, onEdit, onCreate, onEditEvent, onCreateEven
     const payload = readDrag(event, DRAG_TASK)
     if (!payload?.id) return
     try {
+      const target = occurrenceMoveSplit({ id: payload.id, getSeries, toKey: key })
+      if (target) {
+        const answer = askScope ? await askScope(seriesMoveQuestion(target, 'task')) : 'this'
+        if (answer === 'cancel') return
+        if (answer === 'following') {
+          await splitTaskSeries(target.seriesId, {
+            fromKey: target.fromKey,
+            patch: { date: key, startMin: null },
+            recurrence: target.recurrence,
+          })
+          return
+        }
+      }
       /* Dropping a timed block up here strips its time — the gesture for "this
          is happening that day, but not at a particular hour", which previously
          had no home outside the editor. */

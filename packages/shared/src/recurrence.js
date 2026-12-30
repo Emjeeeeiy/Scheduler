@@ -180,6 +180,85 @@ export function occursOn(recurrence, key) {
   return Array.isArray(recurrence.days) && recurrence.days.includes(weekdayOf(key))
 }
 
+/** The first day on or after `key` a rule lands on, or null within a bounded
+    walk. The bound has to cover the sparsest rule there is — an interval of
+    365 weeks is 2,555 days apart — so it is generous; the walk is pure
+    integer/string work and stops at the first hit for every realistic rule
+    (weekly within a week, monthly within a month). A rule that has already
+    ended (`until` passed) never hits and correctly returns null. */
+export function nextOccurrenceOnOrAfter(recurrence, key) {
+  if (!recurrence || !isValidKey(key)) return null
+  const start = key < recurrence.anchor ? recurrence.anchor : key
+  const MAX_WALK_DAYS = 3000
+  for (let i = 0; i <= MAX_WALK_DAYS; i += 1) {
+    const candidate = addDays(start, i)
+    if (occursOn(recurrence, candidate)) return candidate
+  }
+  return null
+}
+
+/** The rule a series carries when one of its occurrences is moved to a new
+    day and the move is meant to apply from that occurrence onward: weekly
+    swaps the weekday (keeping any other days it repeats on), monthly becomes
+    the drop day's own nth-weekday-of-month, interval keeps its step and
+    re-anchors on the drop day. The anchor is left as the drop day here; the
+    caller re-anchors on the first actual occurrence (see splitSeriesFields). */
+export function recurrenceForMove(recurrence, fromKey, toKey) {
+  if (!recurrence || !isValidKey(toKey)) return null
+  if (recurrence.freq === MONTHLY) {
+    const nth = nthWeekdayOfMonth(toKey)
+    return {
+      freq: MONTHLY,
+      weekday: weekdayOf(toKey),
+      nth: isLastWeekdayOfMonth(toKey) ? LAST : nth,
+      anchor: toKey,
+      until: recurrence.until ?? null,
+    }
+  }
+  if (recurrence.freq === INTERVAL) {
+    return { ...recurrence, anchor: toKey }
+  }
+  const fromWeekday = weekdayOf(fromKey)
+  const days = [
+    ...new Set((recurrence.days ?? []).map((d) => (d === fromWeekday ? weekdayOf(toKey) : d))),
+  ].sort()
+  return days.length ? { freq: WEEKLY, days, anchor: toKey, until: recurrence.until ?? null } : null
+}
+
+/** Split a series at `fromKey`: the old series ends the day before it, and a
+    new series carrying `patch` + `recurrence` starts at its first occurrence
+    on or after `fromKey`. Past occurrences — ticks, detached days, titles —
+    are the old document's, untouched; the old document's overrides are
+    pruned to before the split because entries after it described occurrences
+    that will never exist on it again (a future day edited on its own is a
+    separate document by then, and stays one). Returns null when the new rule
+    never lands (already ended), so the caller can refuse rather than write
+    an empty series. Field-stripping (ids, timestamps, derived fields) is the
+    caller's kind-specific job, as with detach — `newFields` still carries the
+    series' id until then. */
+export function splitSeriesFields(series, { fromKey, patch = {}, recurrence } = {}) {
+  if (!series?.recurrence || !isValidKey(fromKey)) return null
+  const rule = normalizeRecurrence(recurrence ?? series.recurrence, fromKey)
+  if (!rule) return null
+  const firstKey = nextOccurrenceOnOrAfter(rule, fromKey)
+  if (!firstKey) return null
+
+  const until = addDays(fromKey, -1)
+  const oldUntil =
+    series.recurrence.until && series.recurrence.until < until ? series.recurrence.until : until
+  const oldOverrides = {}
+  for (const [key, value] of Object.entries(series.overrides ?? {})) {
+    if (key < fromKey) oldOverrides[key] = value
+  }
+
+  const { overrides: _overrides, recurrence: _recurrence, ...fields } = series
+  return {
+    firstKey,
+    oldUpdate: { recurrence: { ...series.recurrence, until: oldUntil }, overrides: oldOverrides },
+    newFields: { ...fields, ...patch, recurrence: { ...rule, anchor: firstKey }, overrides: {} },
+  }
+}
+
 /** The task a series produces on `key`, or null when it does not land there or
     that day has been detached. */
 export function occurrenceOn(series, key) {

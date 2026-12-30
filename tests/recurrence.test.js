@@ -17,10 +17,13 @@ import {
   occursOn,
   orderedDays,
   parseOccurrenceId,
+  nextOccurrenceOnOrAfter,
   nthWeekdayOfMonth,
   presetOf,
+  recurrenceForMove,
   recurrenceForPreset,
   recurrenceLabel,
+  splitSeriesFields,
 } from '@cadence/shared/recurrence.js'
 import { addDays, daysBetween } from '@cadence/shared/date.js'
 
@@ -434,5 +437,124 @@ describe('eventOccurrenceOn', () => {
     const occurrence = eventOccurrenceOn(sundayService, '2026-09-06')
     assert.equal(occurrence.done, undefined)
     assert.equal(occurrence.completedAt, undefined)
+  })
+})
+
+describe('nextOccurrenceOnOrAfter', () => {
+  const tuesdays = { freq: 'weekly', days: [2], anchor: MON }
+
+  it('finds the same day when the rule lands there, and the next one after', () => {
+    assert.equal(nextOccurrenceOnOrAfter(tuesdays, TUE), TUE)
+    assert.equal(nextOccurrenceOnOrAfter(tuesdays, WED), '2026-09-01')
+  })
+
+  it('starts no earlier than the anchor, and respects an end date', () => {
+    assert.equal(nextOccurrenceOnOrAfter({ ...tuesdays, anchor: WED }, MON), '2026-09-01')
+    assert.equal(nextOccurrenceOnOrAfter({ ...tuesdays, until: TUE }, WED), null)
+  })
+
+  it('is null without a rule or a real day', () => {
+    assert.equal(nextOccurrenceOnOrAfter(null, TUE), null)
+    assert.equal(nextOccurrenceOnOrAfter(tuesdays, 'not-a-day'), null)
+  })
+})
+
+describe('recurrenceForMove', () => {
+  it('swaps the dragged weekday in a weekly rule, keeping other days', () => {
+    const rule = { freq: 'weekly', days: [2, 5], anchor: MON, until: null }
+    assert.deepEqual(recurrenceForMove(rule, TUE, WED), {
+      freq: 'weekly',
+      days: [3, 5],
+      anchor: WED,
+      until: null,
+    })
+  })
+
+  it('re-anchors an interval rule on the drop day, step unchanged', () => {
+    const rule = { freq: 'interval', unit: 'day', everyN: 3, anchor: MON, until: null }
+    assert.equal(recurrenceForMove(rule, MON, WED).anchor, WED)
+    assert.equal(recurrenceForMove(rule, MON, WED).everyN, 3)
+  })
+
+  it('becomes the drop day’s own nth weekday for a monthly rule', () => {
+    // 2026-09-12 is the second Saturday of September 2026.
+    const rule = { freq: 'monthly', weekday: 2, nth: 2, anchor: '2026-08-11', until: null }
+    assert.deepEqual(recurrenceForMove(rule, '2026-09-08', '2026-09-12'), {
+      freq: 'monthly',
+      weekday: 6,
+      nth: 2,
+      anchor: '2026-09-12',
+      until: null,
+    })
+  })
+})
+
+describe('splitSeriesFields', () => {
+  // Every Tuesday 6:00–11:59 PM from Monday 2026-08-24's week (anchor itself
+  // a Monday, the rule first lands Tue 2026-08-25).
+  const tuesdaySeries = (patch = {}) =>
+    series({
+      title: 'Club night',
+      date: MON,
+      startMin: 18 * 60,
+      durationMin: 359,
+      recurrence: { freq: 'weekly', days: [2], anchor: MON, until: null },
+      ...patch,
+    })
+
+  it('ends the old series the day before the split and starts the new one on its first new weekday', () => {
+    // Regression for the reported case: editing on a Tuesday to move the
+    // series to Wednesdays must not rewrite the Tuesdays already gone.
+    const wednesdays = recurrenceForMove(tuesdaySeries().recurrence, TUE, WED)
+    const split = splitSeriesFields(tuesdaySeries(), {
+      fromKey: TUE,
+      patch: { startMin: 18 * 60 },
+      recurrence: wednesdays,
+    })
+    assert.equal(split.firstKey, WED)
+    assert.equal(split.oldUpdate.recurrence.until, MON)
+    assert.deepEqual(split.newFields.recurrence, { freq: 'weekly', days: [3], anchor: WED, until: null })
+    assert.deepEqual(split.newFields.overrides, {})
+  })
+
+  it('leaves the past expanding exactly as before, and the future on the new rule only', () => {
+    const before = tuesdaySeries()
+    const split = splitSeriesFields(before, {
+      fromKey: '2026-09-08',
+      patch: {},
+      recurrence: recurrenceForMove(before.recurrence, '2026-09-08', '2026-09-09'),
+    })
+    const oldSeries = { ...before, ...split.oldUpdate }
+    const newSeries = { ...before, ...split.newFields, id: 'new-series' }
+    // Tuesdays before the split still land; the split Tuesday itself is gone
+    // (replaced by Wednesday), and Wednesdays land from there on.
+    assert.notEqual(occurrenceOn(oldSeries, '2026-09-01'), null)
+    assert.equal(occurrenceOn(oldSeries, '2026-09-08'), null)
+    assert.equal(occurrenceOn(oldSeries, '2026-09-15'), null)
+    assert.notEqual(occurrenceOn(newSeries, '2026-09-09'), null)
+    assert.notEqual(occurrenceOn(newSeries, '2026-09-16'), null)
+    assert.equal(occurrenceOn(newSeries, '2026-09-08'), null)
+  })
+
+  it('prunes overrides at and after the split, keeping the earlier ticks', () => {
+    const s = tuesdaySeries({
+      overrides: {
+        '2026-08-25': { done: true, completedAt: 1 },
+        '2026-09-08': { done: true, completedAt: 2 },
+        '2026-09-15': { detached: true },
+      },
+    })
+    const split = splitSeriesFields(s, { fromKey: '2026-09-08', patch: {}, recurrence: s.recurrence })
+    assert.deepEqual(split.oldUpdate.overrides, { '2026-08-25': { done: true, completedAt: 1 } })
+  })
+
+  it('is null when there is no series, no split day, or the new rule never lands', () => {
+    const s = tuesdaySeries()
+    assert.equal(splitSeriesFields(null, { fromKey: TUE }), null)
+    assert.equal(splitSeriesFields(s, { fromKey: 'nope' }), null)
+    assert.equal(
+      splitSeriesFields(s, { fromKey: TUE, recurrence: { ...s.recurrence, until: MON } }),
+      null,
+    )
   })
 })
