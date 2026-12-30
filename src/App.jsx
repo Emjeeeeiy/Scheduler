@@ -52,6 +52,7 @@ import { ErrorBoundary } from './components/shell/ErrorBoundary.jsx'
 import { SettingsView } from './components/views/SettingsView.jsx'
 import { CommandPalette } from './components/shell/CommandPalette.jsx'
 import { AiChatModal } from './components/shell/AiChatModal.jsx'
+import { SeriesScopeProvider } from './components/shell/SeriesScopeDialog.jsx'
 import { AgendaModal } from './components/calendar/AgendaModal.jsx'
 import { SessionSkeleton } from './components/shell/SessionSkeleton.jsx'
 import { ViewSkeleton } from './components/shell/ViewSkeleton.jsx'
@@ -936,6 +937,7 @@ function AppShell() {
 
   return (
     <div className="app-shell">
+      <SeriesScopeProvider>
       <aside className="sidebar">
         <div className="sidebar__brand">
           <ClockIcon className="brand__mark" />
@@ -1367,6 +1369,7 @@ function AppShell() {
           <span>Ask AI</span>
         </button>
       )}
+      </SeriesScopeProvider>
     </div>
   )
 }

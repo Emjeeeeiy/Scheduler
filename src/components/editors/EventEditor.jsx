@@ -4,15 +4,21 @@ import { useAuth } from '../../state/AuthContext.jsx'
 import { useSettings } from '../../state/SettingsContext.jsx'
 import { useToast } from '../../state/ToastContext.jsx'
 import { useNow } from '../../lib/useNow.js'
-import { minToTimeValue, relativeDayLabel, timeValueToMin, todayKey } from '@cadence/shared/date.js'
+import { formatDayLabel, minToTimeValue, relativeDayLabel, timeValueToMin, todayKey } from '@cadence/shared/date.js'
 import { planningSlots } from '@cadence/shared/autoSchedule.js'
-import { recurrenceLabel } from '@cadence/shared/recurrence.js'
+import {
+  nextOccurrenceOnOrAfter,
+  normalizeRecurrence,
+  recurrenceForMove,
+  recurrenceLabel,
+} from '@cadence/shared/recurrence.js'
 import { useModalA11y } from '../../lib/useModalA11y.js'
 import { enrichEventAi } from '../../lib/aiClient.js'
 import { CloseIcon, RepeatIcon } from '../icons.jsx'
 import { AiSuggestionPanel } from './AiSuggestionPanel.jsx'
 import { EditorKindToggle } from './EditorKindToggle.jsx'
 import { RepeatPicker } from './RepeatPicker.jsx'
+import { SeriesScopeField } from './SeriesScopeField.jsx'
 import { TagGlyph } from './TagGlyph.jsx'
 import { TagSelect } from './TagSelect.jsx'
 import { VerifyNotice } from '../shell/VerifyNotice.jsx'
@@ -29,7 +35,7 @@ import { VerifyNotice } from '../shell/VerifyNotice.jsx'
    rather than a reason to merge the forms — the rule vocabulary is identical,
    everything around it is not. */
 export function EventEditor({ editor, onClose, onChangeKind }) {
-  const { addEvent, updateEvent, removeEvent, restoreItem, tags, events, tasksOn, eventsOn } = useSchedule()
+  const { addEvent, updateEvent, removeEvent, restoreItem, splitEventSeries, tags, events, tasksOn, eventsOn } = useSchedule()
   const { settings } = useSettings()
   const { emailVerified } = useAuth()
   const { pushError, pushUndo } = useToast()
@@ -55,6 +61,10 @@ export function EventEditor({ editor, onClose, onChangeKind }) {
   )
   const [tagId, setTagId] = useState(source.tagId ?? '')
   const [repeat, setRepeat] = useState(isSeries ? source.recurrence : null)
+  // Which part of the series a save applies to — the historical defaults
+  // (one day for an occurrence, all of it for the series) until the person
+  // chooses the split instead. See SeriesScopeField.
+  const [scope, setScope] = useState(isSeries ? 'all' : 'this')
   const [saving, setSaving] = useState(false)
 
   /* AI enrichment, the TaskEditor pattern narrowed to an event's fields: one
@@ -158,6 +168,36 @@ export function EventEditor({ editor, onClose, onChangeKind }) {
 
   const multiDay = Boolean(endDate) && endDate > startDate
 
+  /* What "this and following" will do, computed from the form as it stands —
+     the twin of TaskEditor's preview. */
+  function followingPreview() {
+    const fromKey = isOccurrence ? source.occurrenceDate : todayKey()
+    const rule = isOccurrence
+      ? recurrenceForMove(source.recurrence, source.occurrenceDate, startDate || source.occurrenceDate)
+      : repeat && !multiDay
+        ? normalizeRecurrence({ ...repeat, anchor: startDate || todayKey() }, startDate || todayKey())
+        : null
+    if (!rule) return 'The repeat ends here; earlier days stay as they were.'
+    const first = nextOccurrenceOnOrAfter(rule, fromKey)
+    return first
+      ? `Earlier days stay as they were. From ${formatDayLabel(first)}: ${recurrenceLabel(rule).toLowerCase()}.`
+      : 'Earlier days stay as they were.'
+  }
+
+  /* One Undo for a split: take the new series down (soft-delete via
+     removeEvent, recoverable from Trash) and restore the old document. */
+  function offerSplitUndo(result, message) {
+    pushUndo(message, async () => {
+      try {
+        if (result.newId) await removeEvent(result.newId)
+        await updateEvent(result.id, result.previous)
+      } catch (caught) {
+        console.error('Could not undo the series change.', caught)
+        pushError('Could not undo that series change.')
+      }
+    })
+  }
+
   async function onSubmit(event) {
     event.preventDefault()
     if (saving) return
@@ -196,7 +236,26 @@ export function EventEditor({ editor, onClose, onChangeKind }) {
 
     setSaving(true)
     try {
-      if (isEdit) await updateEvent(editor.event.id, payload)
+      if (isEdit && scope === 'following') {
+        const result = isOccurrence
+          ? await splitEventSeries(source.seriesId, {
+              fromKey: source.occurrenceDate,
+              patch: payload,
+              recurrence: recurrenceForMove(source.recurrence, source.occurrenceDate, startDate || source.occurrenceDate),
+            })
+          : await splitEventSeries(editor.event.id, {
+              fromKey: todayKey(),
+              patch: payload,
+              recurrence: payload.recurrence ?? null,
+            })
+        if (!result) throw new Error('Could not split the series.')
+        offerSplitUndo(
+          result,
+          isOccurrence
+            ? `Changed from ${formatDayLabel(source.occurrenceDate)} onward.`
+            : 'Changed from today onward.',
+        )
+      } else if (isEdit) await updateEvent(editor.event.id, payload)
       else await addEvent(payload)
       onClose()
     } catch (caught) {
@@ -261,8 +320,18 @@ export function EventEditor({ editor, onClose, onChangeKind }) {
             <p className="series-note">
               <RepeatIcon className="series-note__mark" />
               <span className="series-note__text">
-                One day of a repeating event. Saving changes this day only and leaves the rest of{' '}
-                <strong>{recurrenceLabel(source.recurrence).toLowerCase()}</strong> alone.
+                One day of a repeating event.{' '}
+                {scope === 'following' ? (
+                  <>
+                    Saving splits <strong>{recurrenceLabel(source.recurrence).toLowerCase()}</strong> here: earlier
+                    days stay, this day and later ones get your changes.
+                  </>
+                ) : (
+                  <>
+                    Saving changes this day only and leaves the rest of{' '}
+                    <strong>{recurrenceLabel(source.recurrence).toLowerCase()}</strong> alone.
+                  </>
+                )}
               </span>
             </p>
           )}
@@ -381,6 +450,31 @@ export function EventEditor({ editor, onClose, onChangeKind }) {
                         : repeat
                           ? `${recurrenceLabel(repeat)}, from ${relativeDayLabel(startDate).toLowerCase()} on. Move or delete any single one without touching the rest.`
                           : 'Happens once, on the day above.'
+                  }
+                />
+              )}
+
+              {isEdit && (isOccurrence || isSeries) && (
+                <SeriesScopeField
+                  value={scope}
+                  onChange={setScope}
+                  options={
+                    isOccurrence
+                      ? [
+                          { value: 'this', label: 'Only this day' },
+                          { value: 'following', label: 'This and following' },
+                        ]
+                      : [
+                          { value: 'all', label: 'All occurrences' },
+                          { value: 'following', label: 'From today onward' },
+                        ]
+                  }
+                  hint={
+                    scope === 'following'
+                      ? followingPreview()
+                      : isOccurrence
+                        ? 'The rest of the series keeps its day and time.'
+                        : 'Every day this event ever had, past days included, gets these changes.'
                   }
                 />
               )}

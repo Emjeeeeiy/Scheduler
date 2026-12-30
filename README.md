@@ -109,8 +109,9 @@ actually means. It also makes day bucketing pure integer math and sorts
 correctly as a string. `tests/date.test.js` pins this down.
 
 **A repeating task is one document, expanded on read.** `recurrence` is
-`{ days: [0..6], anchor }` — a set of weekdays plus the date it started from,
-nothing else: no interval, no end date. `ScheduleContext` computes which days
+`{ days: [0..6], anchor }` — a set of weekdays plus the date it started from
+(an optional `until` ends it; monthly and interval shapes exist too).
+`ScheduleContext` computes which days
 a rule lands on for whatever range a view asks about; nothing is generated or
 stored per occurrence. `overrides` is a sparse map from day key to either
 `{ done, completedAt }` (that day ticked off) or `{ detached: true }` (that
@@ -118,7 +119,14 @@ day removed from the rule because it was edited or deleted individually).
 Editing one day writes it out as an ordinary task of its own and marks the
 day taken — "just this occurrence" falls out of that split for free, and the
 rule document never has to change shape because one morning did.
-`tests/recurrence.test.js` covers the expansion.
+Rescheduling the series itself ("this and following", in the editors and on
+weekday-changing drops) is the other split: the old document gains
+`recurrence.until` the day before the split point — a field expansion
+already honoured — and a new document starts at the new rule's first
+occurrence on or after it, so the past is never rewritten. The rules
+themselves have since grown monthly and interval shapes (`freq`); expansion
+reads all three.
+`tests/recurrence.test.js` covers the expansion and the split.
 
 **`tags` store a colour *slot name*, not a hex.** Light and dark need different
 steps of the same hue, and one stored hex could only ever satisfy one of them.

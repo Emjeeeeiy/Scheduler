@@ -20,6 +20,7 @@ import {
   normalizeRecurrence,
   occurrenceOn,
   parseOccurrenceId,
+  splitSeriesFields,
 } from '@cadence/shared/recurrence.js'
 import {
   DEFAULT_DURATION_MIN,
@@ -494,6 +495,108 @@ export function ScheduleProvider({ children }) {
       return batch.commit()
     }
 
+    /* "This and following": split a series at `fromKey` so everything before
+       it keeps the old rule and everything from it on carries `patch` under
+       `recurrence`. The old document gets an `until` the day before the
+       split (its past occurrences, ticks included, are untouched forever)
+       and a new document starts at the new rule's first occurrence on or
+       after `fromKey`. Turning the repeat off (`recurrence: null`) is the
+       same split with no new document: the series simply ends. When the
+       split point is at or before the series' own first day there is no past
+       to preserve, so it degrades to editing the one document in place.
+       Resolves to { id, newId, previous, split } — `previous` is everything
+       Undo needs to put the old document back, and `newId` (null when no new
+       document was made) is the one to remove. */
+    const previousOf = (series, patch) => {
+      const previous = { recurrence: series.recurrence, overrides: series.overrides }
+      for (const key of Object.keys(patch ?? {})) previous[key] = series[key] ?? null
+      return previous
+    }
+
+    const splitTaskSeries = async (id, { fromKey, patch = {}, recurrence } = {}) => {
+      const series = seriesById.get(id)
+      if (!series?.recurrence || !isValidKey(fromKey)) return null
+      const previous = previousOf(series, patch)
+      const split = splitSeriesFields(series, {
+        fromKey,
+        patch,
+        recurrence: recurrence ?? series.recurrence,
+      })
+      if (!split) return null
+
+      if (recurrence === null) {
+        await updateDoc(taskDoc(id), { ...split.oldUpdate, updatedAt: now() })
+        return { id, newId: null, previous, split: true }
+      }
+      if (fromKey <= (series.date ?? series.recurrence.anchor)) {
+        await updateDoc(taskDoc(id), {
+          ...patch,
+          date: split.firstKey,
+          recurrence: split.newFields.recurrence,
+          updatedAt: now(),
+        })
+        return { id, newId: null, previous, split: false }
+      }
+      const stamp = now()
+      const { id: _id, deletedAt: _deletedAt, createdAt: _createdAt, updatedAt: _Now, ...fields } = split.newFields
+      const batch = writeBatch(db)
+      const created = doc(tasksCol())
+      batch.set(created, { ...fields, date: split.firstKey, createdAt: stamp, updatedAt: stamp })
+      batch.update(taskDoc(id), { ...split.oldUpdate, updatedAt: stamp })
+      await batch.commit()
+      return { id, newId: created.id, previous, split: true }
+    }
+
+    const splitEventSeries = async (id, { fromKey, patch = {}, recurrence } = {}) => {
+      const series = eventSeriesById.get(id)
+      if (!series?.recurrence || !isValidKey(fromKey)) return null
+      const previous = previousOf(series, patch)
+      const split = splitSeriesFields(series, {
+        fromKey,
+        patch,
+        recurrence: recurrence ?? series.recurrence,
+      })
+      if (!split) return null
+
+      if (recurrence === null) {
+        await updateDoc(eventDoc(id), { ...split.oldUpdate, updatedAt: now() })
+        return { id, newId: null, previous, split: true }
+      }
+      if (fromKey <= (series.startDate ?? series.recurrence.anchor)) {
+        await updateDoc(eventDoc(id), {
+          ...patch,
+          startDate: split.firstKey,
+          endDate: split.firstKey,
+          recurrence: split.newFields.recurrence,
+          updatedAt: now(),
+        })
+        return { id, newId: null, previous, split: false }
+      }
+      const stamp = now()
+      const {
+        id: _id,
+        seriesId: _seriesId,
+        occurrenceDate: _occurrenceDate,
+        durationMin: _durationMin,
+        deletedAt: _deletedAt,
+        createdAt: _createdAt,
+        updatedAt: _Now,
+        ...fields
+      } = split.newFields
+      const batch = writeBatch(db)
+      const created = doc(eventsCol())
+      batch.set(created, {
+        ...fields,
+        startDate: split.firstKey,
+        endDate: split.firstKey,
+        createdAt: stamp,
+        updatedAt: stamp,
+      })
+      batch.update(eventDoc(id), { ...split.oldUpdate, updatedAt: stamp })
+      await batch.commit()
+      return { id, newId: created.id, previous, split: true }
+    }
+
     return {
       tasks: visibleTasks,
       tags: sortedTags,
@@ -557,6 +660,8 @@ export function ScheduleProvider({ children }) {
         if (occurrence) return detachOccurrence(occurrence, patch)
         return updateDoc(taskDoc(id), { ...patch, updatedAt: now() })
       },
+
+      splitTaskSeries,
 
       async toggleDone(id) {
         const occurrence = resolveOccurrence(id)
@@ -660,6 +765,8 @@ export function ScheduleProvider({ children }) {
         if (occurrence) return detachEventOccurrence(occurrence, patch)
         return updateDoc(eventDoc(id), { ...patch, updatedAt: now() })
       },
+
+      splitEventSeries,
 
       /** The event twin of removeTask, soft-delete included. */
       async removeEvent(id) {

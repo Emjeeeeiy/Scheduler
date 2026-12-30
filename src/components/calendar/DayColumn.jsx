@@ -3,6 +3,8 @@ import { useSchedule } from '../../state/ScheduleContext.jsx'
 import { useToast } from '../../state/ToastContext.jsx'
 import { layoutDay, minToPercent, ratioToMin } from '@cadence/shared/layout.js'
 import { DRAG_TASK, DRAG_TEMPLATE, hasDrag, readDrag } from '../../lib/dnd.js'
+import { occurrenceMoveSplit, seriesMoveQuestion } from '../../lib/seriesDragScope.js'
+import { useSeriesScope } from '../shell/seriesScope.js'
 import { useCoarsePointer } from '../../lib/useCoarsePointer.js'
 import { BACK_RANK, useBackLayer } from '../../lib/useBackLayer.js'
 import { durationLabel, formatDayLabel, minToLabel, snapMin } from '@cadence/shared/date.js'
@@ -72,7 +74,8 @@ export function DayColumn({
   nowMinute = null,
   peekOnTouch = false,
 }) {
-  const { scheduleTask, addTask, toggleDone, getTag } = useSchedule()
+  const { scheduleTask, addTask, toggleDone, getTag, getSeries, splitTaskSeries } = useSchedule()
+  const askScope = useSeriesScope()
   const { pushError, pushUndo } = useToast()
   const coarse = useCoarsePointer()
   const surfaceRef = useRef(null)
@@ -526,6 +529,22 @@ export function DayColumn({
     if (!payload?.id) return
     const startMin = snapMin(minuteAt(event.clientY) - (payload.grabOffsetMin ?? 0), SNAP_MIN)
     try {
+      // Cross-column drops only (a same-column drop keeps its weekday, so
+      // occurrenceMoveSplit stays out of it): asked before anything writes,
+      // with cancel leaving the block exactly where it was.
+      const target = occurrenceMoveSplit({ id: payload.id, getSeries, toKey: dateKey })
+      if (target) {
+        const answer = askScope ? await askScope(seriesMoveQuestion(target, 'task')) : 'this'
+        if (answer === 'cancel') return
+        if (answer === 'following') {
+          await splitTaskSeries(target.seriesId, {
+            fromKey: target.fromKey,
+            patch: { date: dateKey, startMin },
+            recurrence: target.recurrence,
+          })
+          return
+        }
+      }
       await scheduleTask(payload.id, { date: dateKey, startMin })
       const from = payload.from
       if (from && !payload.recurring && (from.date !== dateKey || from.startMin !== startMin)) {

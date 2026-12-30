@@ -5,9 +5,12 @@ import { useSettings } from '../../state/SettingsContext.jsx'
 import { useDayNotes } from '../../state/DayNotesContext.jsx'
 import { useNow } from '../../lib/useNow.js'
 import { DRAG_EVENT, DRAG_TASK, hasDrag, readDrag } from '../../lib/dnd.js'
+import { occurrenceMoveSplit, seriesMoveQuestion } from '../../lib/seriesDragScope.js'
+import { useSeriesScope } from '../shell/seriesScope.js'
 import { useCoarsePointer } from '../../lib/useCoarsePointer.js'
 import { packSpans } from '@cadence/shared/spans.js'
 import {
+  addDays,
   dayOfMonth,
   daysBetween,
   durationLabel,
@@ -287,7 +290,9 @@ function MonthWeek({
 }
 
 export function MonthCalendar({ focusKey, onFocusDay, onOpenDayNote, onCreate, onEdit, onEditEvent }) {
-  const { tasksOn, eventsInRange, getTag, updateTask, moveEvent } = useSchedule()
+  const { tasksOn, eventsInRange, getTag, updateTask, splitTaskSeries, splitEventSeries, getSeries, getEventSeries, moveEvent } =
+    useSchedule()
+  const askScope = useSeriesScope()
   const { pushError } = useToast()
   const { settings } = useSettings()
   const { byDay: dayNotes } = useDayNotes()
@@ -319,6 +324,19 @@ export function MonthCalendar({ focusKey, onFocusDay, onOpenDayNote, onCreate, o
     const payload = readDrag(event, DRAG_TASK)
     if (!payload?.id) return
     try {
+      const target = occurrenceMoveSplit({ id: payload.id, getSeries, toKey: key })
+      if (target) {
+        const answer = askScope ? await askScope(seriesMoveQuestion(target, 'task')) : 'this'
+        if (answer === 'cancel') return
+        if (answer === 'following') {
+          await splitTaskSeries(target.seriesId, {
+            fromKey: target.fromKey,
+            patch: { date: key },
+            recurrence: target.recurrence,
+          })
+          return
+        }
+      }
       // Only the day changes here — whatever time the block already had is
       // still what the user meant, so it rides along.
       await updateTask(payload.id, { date: key })
@@ -335,6 +353,23 @@ export function MonthCalendar({ focusKey, onFocusDay, onOpenDayNote, onCreate, o
     const payload = readDrag(event, DRAG_EVENT)
     if (!payload?.id) return
     try {
+      const target = occurrenceMoveSplit({
+        id: payload.id,
+        getSeries: getEventSeries,
+        toKey: addDays(key, -(payload.grabOffsetDays ?? 0)),
+      })
+      if (target) {
+        const answer = askScope ? await askScope(seriesMoveQuestion(target, 'event')) : 'this'
+        if (answer === 'cancel') return
+        if (answer === 'following') {
+          await splitEventSeries(target.seriesId, {
+            fromKey: target.fromKey,
+            patch: {},
+            recurrence: target.recurrence,
+          })
+          return
+        }
+      }
       await moveEvent(payload.id, key, payload.grabOffsetDays ?? 0)
     } catch (caught) {
       console.error('Could not move event.', caught)
