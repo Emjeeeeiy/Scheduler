@@ -74,11 +74,13 @@ describe('the hero', () => {
     expect(screen.getByRole('link', { name: 'See how it works' }).getAttribute('href')).toBe('#how')
   })
 
-  it('pins a Scroll down cue at the hero foot, words over their arrow', () => {
+  it('pins a Scroll cue at the hero foot, words over their arrow', () => {
     render(<Landing />)
+    // The accessible name keeps the fuller wording; the visible label is
+    // the shorter styled "Scroll".
     const cue = screen.getByRole('link', { name: /scroll down/i })
     expect(cue.getAttribute('href')).toBe('#features')
-    expect(cue.textContent).toContain('Scroll down')
+    expect(cue.textContent).toContain('Scroll')
     expect(cue.querySelector('svg')).toBeTruthy()
   })
 
