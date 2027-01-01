@@ -7,7 +7,7 @@ import { useModalA11y } from '../../lib/useModalA11y.js'
 import { useNow } from '../../lib/useNow.js'
 import { addDays, formatDayLabel, MINUTES_PER_DAY } from '@cadence/shared/date.js'
 import { freeSlots } from '@cadence/shared/slots.js'
-import { summarizePeriod } from '@cadence/shared/stats.js'
+import { summarizePeriod, summaryDigest } from '@cadence/shared/stats.js'
 import { aiScheduleAi } from '../../lib/aiClient.js'
 import { AI_DISCLOSURE } from '../../lib/aiDisclosure.js'
 import { getDoc } from 'firebase/firestore'
@@ -257,7 +257,7 @@ function SummaryPanel({ summary }) {
   return (
     <div className="ai-chat__summary" aria-label={`Summary: ${heading}`}>
       <p className="ai-chat__summary-head">{heading}</p>
-      {rows.length === 0 && events.count === 0 ? (
+      {rows.length === 0 && events.count === 0 && !summary.journal?.count ? (
         <p className="ai-chat__summary-empty">Nothing scheduled in this period.</p>
       ) : (
         <>
@@ -278,6 +278,7 @@ function SummaryPanel({ summary }) {
                   <span className="ai-chat__summary-value">
                     {summaryHours(row.plannedMin)} planned
                     {row.completedMin > 0 ? ` · ${summaryHours(row.completedMin)} done` : ''}
+                    {row.goalMin ? ` · goal ${summaryHours(row.goalMin)}` : ''}
                   </span>
                 </p>
               ))}
@@ -298,6 +299,21 @@ function SummaryPanel({ summary }) {
               ))}
               {events.count > events.list.length && (
                 <p className="ai-chat__summary-more">…and {events.count - events.list.length} more</p>
+              )}
+            </div>
+          )}
+          {summary.journal?.count > 0 && (
+            <div className="ai-chat__summary-events">
+              <p className="ai-chat__summary-subhead">Journal ({summary.journal.count})</p>
+              {summary.journal.list.map((note, i) => (
+                // eslint-disable-next-line react/no-array-index-key
+                <p key={i} className="ai-chat__summary-row">
+                  <span className="ai-chat__summary-label">{note.title}</span>
+                  <span className="ai-chat__summary-value">{formatDayLabel(note.dayKey)}</span>
+                </p>
+              ))}
+              {summary.journal.count > summary.journal.list.length && (
+                <p className="ai-chat__summary-more">…and {summary.journal.count - summary.journal.list.length} more</p>
               )}
             </div>
           )}
@@ -553,24 +569,48 @@ export function AiChatModal({ onClose, expandFrom = null }) {
       the metadata list above still identifies it), rather than a chat turn
       waiting on the network to read someone's journal. Drawings and images
       contribute nothing — noteOutline only ever returns text lines. */
-  async function buildNoteOutlines() {
+  /** One note's cached outline, or null when its body is not on this device
+      (or not readable as a document) — the metadata excerpt still offers
+      the note in both builders below. */
+  async function readCachedOutline(note) {
     const uid = user?.uid
-    if (!uid) return []
+    if (!uid) return null
+    try {
+      const snap = await getDoc(bodyRef(db, uid, note.id), { source: 'cache' })
+      if (!snap.exists()) return null
+      const body = normalizeNoteBody(snap.data())
+      if (!body.valid) return null
+      const outline = noteOutline(JSON.parse(body.json), NOTE_OUTLINE_CHARS)
+      return outline ? { id: note.id, text: outline } : null
+    } catch {
+      return null
+    }
+  }
+
+  async function buildNoteOutlines() {
     const recent = [...journalNotes]
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
       .slice(0, MAX_NOTE_OUTLINES)
     const outlines = []
     for (const note of recent) {
-      try {
-        const snap = await getDoc(bodyRef(db, uid, note.id), { source: 'cache' })
-        if (!snap.exists()) continue
-        const body = normalizeNoteBody(snap.data())
-        const outline = noteOutline(JSON.parse(body.json), NOTE_OUTLINE_CHARS)
-        if (outline) outlines.push({ id: note.id, text: outline })
-      } catch {
-        // Not cached here, or not readable as a document — skipped, and the
-        // metadata above still offers the note as a target.
-      }
+      const outline = await readCachedOutline(note)
+      if (outline) outlines.push(outline)
+    }
+    return outlines
+  }
+
+  /** Outlines of the notes belonging to a report period, in day order —
+      the journal half of the advice pass. Same cache-only rule, wider cap
+      (the server's noteOutlines ceiling). */
+  async function buildPeriodOutlines(panel) {
+    const inPeriod = journalNotes
+      .filter((n) => n.dayKey && n.dayKey >= panel.from && n.dayKey <= panel.to)
+      .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
+      .slice(0, 10)
+    const outlines = []
+    for (const note of inPeriod) {
+      const outline = await readCachedOutline(note)
+      if (outline) outlines.push(outline)
     }
     return outlines
   }
@@ -819,6 +859,55 @@ export function AiChatModal({ onClose, expandFrom = null }) {
     await ask(nextMessages)
   }
 
+  /** Pass two of a report: the panel's exact figures, digested to lines,
+      plus the period's journal outlines, go back to the route for advice —
+      what to do more of, less of, and watch — with concrete suggestions as
+      Add-able items. A failure leaves the panel standing and offers Try
+      again for the advice alone (`retryReport` on the failed line), never
+      re-running pass one. */
+  async function askReportAdvice(panel, conversation) {
+    setBusy(true)
+    try {
+      const result = await aiScheduleAi({
+        messages: conversationOf(conversation),
+        firstName,
+        today: now.key,
+        nowMin: now.min,
+        weekStartsOn: settings.weekStartsOn,
+        tags: tags.map((t) => ({ id: t.id, name: t.name })),
+        slots: buildWeekSlots(),
+        history: buildHistory(),
+        existingTasks: buildExistingTasks(),
+        eventHistory: buildEventHistory(),
+        existingEvents: buildExistingEvents(),
+        existingNotes: buildExistingNotes(),
+        noteOutlines: await buildPeriodOutlines(panel),
+        reportDigest: summaryDigest(panel),
+      })
+
+      if (result?.status !== 'report' || typeof result.reply !== 'string' || !result.reply.trim()) {
+        say('assistant', FAILED_MESSAGE, { failed: true, retryReport: { panel, conversation } })
+        return
+      }
+
+      const advice = result.reply.trim()
+      const adviceItems = Array.isArray(result.items) ? result.items : []
+      if (adviceItems.length > 0) {
+        const rows = rowsFor(adviceItems)
+        say('assistant', advice, {
+          suggestions: adviceItems,
+          rows,
+          added: [],
+          context: [advice, ideasContext(rows)].join('\n'),
+        })
+      } else {
+        say('assistant', advice)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   /** Puts a conversation to the route and shows what comes back: words (a reply), a
       change (an act), or a few ideas to choose from (a suggestion). Used by Send
       and by Try again, which asks the same thing a second time. */
@@ -885,6 +974,7 @@ export function AiChatModal({ onClose, expandFrom = null }) {
           tasksOn,
           eventsOn,
           tags,
+          notes: journalNotes,
           today: now.key,
         })
         const intro = text || 'Here is your summary.'
@@ -892,6 +982,14 @@ export function AiChatModal({ onClose, expandFrom = null }) {
           summary: { ...panel, mode: result.summary.mode },
           context: [intro, panel.takeaway].join('\n'),
         })
+        // Pass two, automatic: the panel above already stands on exact
+        // figures, so the advice call runs behind it while the typing dots
+        // show. Its conversation carries the panel as the assistant's words
+        // (intro + takeaway), exactly as a follow-up turn would see it.
+        await askReportAdvice(panel, [
+          ...conversation,
+          { role: 'assistant', content: intro, context: [intro, panel.takeaway].join('\n') },
+        ])
         return
       }
 
@@ -954,6 +1052,11 @@ export function AiChatModal({ onClose, expandFrom = null }) {
     const target = messages[index]
     if (!target?.failed || target.retried || busy || !emailVerified) return
     patchMessage(index, { retried: true })
+    // A failed advice pass retries only itself — the panel above it stands.
+    if (target.retryReport) {
+      await askReportAdvice(target.retryReport.panel, target.retryReport.conversation)
+      return
+    }
     await ask(messages.slice(0, index))
   }
 

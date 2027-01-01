@@ -1416,10 +1416,10 @@ describe('ai-schedule', () => {
       expect(generateJson.mock.calls[0][0].systemInstruction).toMatch(/one item for EACH distinct task/)
     })
 
-    it('has three statuses and a reply that is always there — no separate question', async () => {
+    it('has its statuses and a reply that is always there — no separate question', async () => {
       await promptFor(base)
       const { schema } = generateJson.mock.calls[0][0]
-      expect(schema.properties.status.enum).toEqual(['reply', 'act', 'suggest', 'summarize'])
+      expect(schema.properties.status.enum).toEqual(['reply', 'act', 'suggest', 'summarize', 'report'])
       expect(schema.properties.reply).toEqual({ type: 'string' })
       expect(schema.required).toEqual(['status', 'reply', 'items', 'summaryMode', 'summaryFrom', 'summaryTo'])
       expect(schema.properties.question).toBeUndefined()
@@ -1554,6 +1554,11 @@ describe('ai-schedule', () => {
       expect(body.reply).toMatch(/Which period/)
     })
 
+    it('resolves the rolling last-7-days default to today and the six days before it', async () => {
+      const body = await summarized(summarize({ summaryMode: 'last-7-days' }))
+      expect(body.summary).toEqual({ from: '2026-08-18', to: '2026-08-24', mode: 'last-7-days' })
+    })
+
     it('tells the model to name the period and state no figures', async () => {
       await summarized(summarize({ summaryMode: 'today' }))
       const { systemInstruction, schema } = generateJson.mock.calls.at(-1)[0]
@@ -1562,6 +1567,75 @@ describe('ai-schedule', () => {
       expect(schema.required).toContain('summaryMode')
       expect(systemInstruction).toMatch(/Never state any figures/)
       expect(systemInstruction).toMatch(/"summarize"/)
+    })
+  })
+
+  describe('report advice (pass two)', () => {
+    const reportBody = {
+      ...base,
+      messages: [{ role: 'user', content: 'give me a report and suggestions' }],
+      reportDigest: 'Period: 2026-08-18 to 2026-08-24 (7 days, current)\nTasks: 4 planned (3h planned), 2 done (2h done), 50% complete, 2 still open',
+      existingNotes: [{ id: 'note-1', title: 'Exercise log', dayKey: '2026-08-24', excerpt: 'Ran 5k' }],
+      noteOutlines: [{ id: 'note-1', text: '[ ] Morning run\nFelt tired after.' }],
+    }
+    const reported = async (result, body = reportBody) => {
+      generateJson.mockResolvedValue(result)
+      const res = fakeRes()
+      await aiScheduleHandler(fakeReq({ body }), res)
+      return res.body
+    }
+
+    it('returns advice with sanitized create suggestions, deduped against open tasks', async () => {
+      const body = await reported({
+        status: 'report',
+        reply: 'More: walks. Less: back-to-back meetings. Watch: tired mornings.',
+        items: [
+          { ...validCreate, title: 'Evening walk', date: '2026-08-25', startTime: '18:00' },
+          { ...validCreate, title: 'Gym' },
+          {
+            action: 'remove',
+            kind: 'note',
+            noteId: 'note-1',
+            title: null,
+            dayKey: null,
+            blocks: [],
+          },
+        ],
+      })
+      expect(body.status).toBe('report')
+      expect(body.reply).toMatch(/More: walks/)
+      expect(body.items.map((item) => item.title)).toEqual(['Evening walk'])
+      expect(body.items[0].kind).toBe('task')
+    })
+
+    it('sends the digest and the report instructions, never the plain chat instruction', async () => {
+      await reported({ status: 'report', reply: 'Advice.', items: [] })
+      const sent = generateJson.mock.calls.at(-1)[0]
+      expect(sent.prompt).toContain('computed report figures (exact')
+      expect(sent.prompt).toContain('50% complete')
+      expect(sent.systemInstruction).toMatch(/advice half of a report/)
+      expect(sent.systemInstruction).toMatch(/never invent a figure/)
+    })
+
+    it('a report with advice but no usable suggestions still stands', async () => {
+      const body = await reported({
+        status: 'report',
+        reply: 'Keep the mornings.',
+        items: [{ ...validCreate, title: '  ' }],
+      })
+      expect(body).toEqual({ status: 'report', reply: 'Keep the mornings.', items: [], skipped: 0 })
+    })
+
+    it('without a digest the same reply is ordinary talk, not a report', async () => {
+      const body = await reported(
+        { status: 'report', reply: 'Advice.', items: [] },
+        { ...base, messages: [{ role: 'user', content: 'hi' }] },
+      )
+      // The prompt asks for the chat instruction when no digest is sent; a
+      // stray 'report' status still reads the reply as talk-shaped output
+      // whose items were never offered for applying in this mode — the
+      // client only sends reportDigest on its advice pass.
+      expect(body.reply).toBe('Advice.')
     })
   })
 })

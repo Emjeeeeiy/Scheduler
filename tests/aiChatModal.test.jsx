@@ -993,6 +993,111 @@ describe('the chat layout', () => {
     expect(sent.messages.some((m) => typeof m === 'string' && m.includes('50%'))).toBe(false)
     expect(sent.messages.map((m) => m.content).join('\n')).toMatch(/You completed 1 of 2/)
   })
+
+  it('follows a summary with an automatic advice pass carrying the exact figures and period journal outlines', async () => {
+    const day = todayKey()
+    mockDayItems = [
+      { id: 'a', title: 'Write report', date: day, startMin: 540, durationMin: 60, done: true, tagId: 'health' },
+      { id: 'b', title: 'Call Ana', date: day, startMin: 660, durationMin: 120, done: false, tagId: 'health' },
+    ]
+    mockJournalNotes = [
+      { id: 'note-1', title: 'Exercise log', dayKey: day, excerpt: 'Ran 5k', updatedAt: 1 },
+      { id: 'note-old', title: 'Last month', dayKey: '2020-01-01', excerpt: 'Old', updatedAt: 2 },
+    ]
+    mockGetDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({
+        json: JSON.stringify({
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Ran 5k at dawn, felt strong' }] }],
+        }),
+        schemaVersion: 1,
+      }),
+    })
+    aiScheduleAi
+      .mockResolvedValueOnce({
+        status: 'summarize',
+        reply: "Here's today.",
+        summary: { from: day, to: day, mode: 'today' },
+        items: [],
+        skipped: 0,
+      })
+      .mockResolvedValueOnce({
+        status: 'report',
+        reply: 'More: keep the morning exercise. Less: back-to-back calls.',
+        items: [
+          {
+            action: 'create',
+            kind: 'task',
+            title: 'Evening walk',
+            date: '2027-01-02',
+            startMin: 18 * 60,
+            durationMin: 60,
+            tagId: null,
+            notes: null,
+            priority: 'normal',
+            issues: [],
+          },
+        ],
+        skipped: 0,
+      })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('give me a report and suggestions')
+    await act(async () => {
+      send()
+    })
+
+    // The panel stands on computed figures, journal section included.
+    expect(await screen.findByText('Journal (1)')).toBeTruthy()
+    expect(screen.getByText('Exercise log')).toBeTruthy()
+
+    // The automatic second call carried the digest and only the period
+    // note's outline — never the out-of-period note's writing.
+    expect(aiScheduleAi).toHaveBeenCalledTimes(2)
+    const advicePayload = aiScheduleAi.mock.calls[1][0]
+    expect(advicePayload.reportDigest).toMatch(/Tasks: 2 planned/)
+    expect(advicePayload.reportDigest).toMatch(/Journal notes in this period \(1\)/)
+    expect(advicePayload.noteOutlines).toEqual([{ id: 'note-1', text: 'Ran 5k at dawn, felt strong' }])
+
+    // Advice arrives as its own message with a working Add.
+    expect(await screen.findByText(/More: keep the morning exercise/)).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add Evening walk' }))
+    })
+    expect(addTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Evening walk', startMin: 18 * 60 }))
+  })
+
+  it('keeps the panel standing when the advice pass fails, and Try again reruns only the advice', async () => {
+    const day = todayKey()
+    mockDayItems = [
+      { id: 'a', title: 'Write report', date: day, startMin: 540, durationMin: 60, done: true, tagId: 'health' },
+    ]
+    aiScheduleAi
+      .mockResolvedValueOnce({
+        status: 'summarize',
+        reply: "Here's today.",
+        summary: { from: day, to: day, mode: 'today' },
+        items: [],
+        skipped: 0,
+      })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ status: 'report', reply: 'Keep the mornings.', items: [], skipped: 0 })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('report please')
+    await act(async () => {
+      send()
+    })
+
+    expect(await screen.findByText(/You completed 1 of 1/)).toBeTruthy()
+    const tryAgain = screen.getByRole('button', { name: 'Try again' })
+    await act(async () => {
+      fireEvent.click(tryAgain)
+    })
+    expect(await screen.findByText('Keep the mornings.')).toBeTruthy()
+    // Pass one ran once; the advice call is the one that retried.
+    expect(aiScheduleAi).toHaveBeenCalledTimes(3)
+    expect(aiScheduleAi.mock.calls[2][0].reportDigest).toMatch(/Tasks: 1 planned/)
+  })
 })
 
 /* What the reply says it did. The one-line "Done — created 2." gave no day, time

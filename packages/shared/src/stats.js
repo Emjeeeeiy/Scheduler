@@ -6,7 +6,7 @@
  * mean nothing. All-day items are still counted in the task counts.
  */
 
-import { addDays, DAY_SHORT, todayKey, weekdayOf } from './date.js'
+import { addDays, DAY_SHORT, minToLabel, todayKey, weekdayOf } from './date.js'
 
 /** What counts as a full day, and the reference every load indicator scales
     against — the week header's bar, the month cell's strip, the mini
@@ -108,7 +108,7 @@ const summaryHours = (min) => {
  * completion delta) and a one-paragraph template takeaway built from the
  * same figures, so the panel has words even when no AI call follows it.
  */
-export function summarizePeriod({ from, to, tasksOn, eventsOn, tags = [], today = todayKey() }) {
+export function summarizePeriod({ from, to, tasksOn, eventsOn, tags = [], notes = [], today = todayKey() }) {
   const on = typeof tasksOn === 'function' ? tasksOn : () => []
   const eventsOf = typeof eventsOn === 'function' ? eventsOn : () => []
 
@@ -135,7 +135,17 @@ export function summarizePeriod({ from, to, tasksOn, eventsOn, tags = [], today 
 
   const allTasks = days.flatMap((day) => day.tasks)
   const rolled = rollUpTags(tagBreakdown(allTasks, tags), tags)
-  const byTag = rolled.slice(0, 5)
+  // A tag's weekly goal scaled to this period's length — the same "compared
+  // to what you aimed at" read GoalBars gives a week, pro-rated so a 30-day
+  // report compares against roughly four weeks of goal, not one.
+  const withGoal = (row) => ({
+    ...row,
+    goalMin:
+      Number.isFinite(row.tag?.goalMinutes) && row.tag.goalMinutes > 0
+        ? Math.round((row.tag.goalMinutes * keys.length) / 7)
+        : null,
+  })
+  const byTag = rolled.slice(0, 5).map(withGoal)
   if (rolled.length > 5) {
     const rest = rolled.slice(5)
     byTag.push({
@@ -143,8 +153,23 @@ export function summarizePeriod({ from, to, tasksOn, eventsOn, tags = [], today 
       plannedMin: rest.reduce((sum, row) => sum + row.plannedMin, 0),
       completedMin: rest.reduce((sum, row) => sum + row.completedMin, 0),
       count: rest.reduce((sum, row) => sum + row.count, 0),
+      goalMin: null,
       tag: { id: '__other', name: 'Other', color: 'var(--color-text-muted)' },
     })
+  }
+
+  // Journal notes belonging to days in the period (the caller maps undated
+  // notes it wants counted onto their edited day before passing them in).
+  const periodNotes = (Array.isArray(notes) ? notes : [])
+    .filter((n) => n && typeof n.dayKey === 'string' && n.dayKey >= from && n.dayKey <= to)
+    .sort((a, b) => a.dayKey.localeCompare(b.dayKey) || String(a.title ?? '').localeCompare(String(b.title ?? '')))
+  const journal = {
+    count: periodNotes.length,
+    list: periodNotes.slice(0, 12).map((n) => ({
+      id: n.id ?? null,
+      title: n.title ?? 'Untitled note',
+      dayKey: n.dayKey,
+    })),
   }
 
   let busiestDay = null
@@ -238,8 +263,76 @@ export function summarizePeriod({ from, to, tasksOn, eventsOn, tags = [], today 
     overdueCount,
     freeMin,
     events,
+    journal,
     takeaway,
   }
+}
+
+/** A period summary as plain lines for Ask AI's advice pass — every figure
+    here was computed by this module from the real schedule, rendered once so
+    the model advises on exact numbers instead of estimating them from raw
+    task lists. Sections with nothing to say are omitted. */
+export function summaryDigest(summary) {
+  if (!summary) return ''
+  const lines = [
+    `Period: ${summary.from} to ${summary.to} (${summary.days} days, ${summary.direction})`,
+  ]
+  const { total, previous, delta } = summary
+  const rate = total.completionRate === null ? '' : `, ${Math.round(total.completionRate * 100)}% complete`
+  lines.push(
+    `Tasks: ${total.count} planned (${summaryHours(total.plannedMin)} planned), ${total.doneCount} done (${summaryHours(total.completedMin)} done)${rate}, ${total.openCount} still open`,
+  )
+  if (previous.count > 0) {
+    const prevRate =
+      previous.completionRate === null ? '' : `, ${Math.round(previous.completionRate * 100)}% complete`
+    const deltaText =
+      delta.completionPoints === null || delta.completionPoints === 0
+        ? ''
+        : `, completion ${delta.completionPoints > 0 ? 'up' : 'down'} ${Math.abs(delta.completionPoints)} points`
+    lines.push(
+      `Previous ${summary.days} days: ${previous.count} tasks, ${previous.doneCount} done (${summaryHours(previous.completedMin)} done)${prevRate}${deltaText}`,
+    )
+  }
+  if (summary.busiestDay) {
+    lines.push(
+      `Fullest day: ${summary.busiestDay.key} (${summaryHours(summary.busiestDay.plannedMin)} planned)`,
+    )
+  }
+  if (summary.overdueCount > 0) lines.push(`Still open from before this period: ${summary.overdueCount}`)
+  if (summary.freeMin > 0) {
+    lines.push(`Free time inside the period (7 AM–10 PM windows): ${summaryHours(summary.freeMin)}`)
+  }
+  if (summary.byTag?.length) {
+    lines.push('By tag:')
+    for (const row of summary.byTag) {
+      lines.push(
+        `- ${row.tag.name}: ${summaryHours(row.plannedMin)} planned, ${summaryHours(row.completedMin)} done` +
+          (row.goalMin ? ` (goal ${summaryHours(row.goalMin)} for this period)` : ''),
+      )
+    }
+  }
+  if (summary.events?.count > 0) {
+    const items = summary.events.list
+      .map((e) => `${e.title} (${e.startDate ?? 'no day'}${e.startMin !== null ? `, ${minToLabel(e.startMin)}` : ', all day'})`)
+      .join('; ')
+    lines.push(
+      `Events (${summary.events.count}): ${items}` +
+        (summary.events.count > summary.events.list.length
+          ? `; and ${summary.events.count - summary.events.list.length} more`
+          : ''),
+    )
+  }
+  if (summary.journal?.count > 0) {
+    const items = summary.journal.list.map((n) => `“${n.title}” (${n.dayKey})`).join('; ')
+    lines.push(
+      `Journal notes in this period (${summary.journal.count}): ${items}` +
+        (summary.journal.count > summary.journal.list.length
+          ? `; and ${summary.journal.count - summary.journal.list.length} more`
+          : ''),
+    )
+  }
+  lines.push(`Takeaway: ${summary.takeaway}`)
+  return lines.join('\n')
 }
 
 /** Minutes and counts grouped by tag, largest first. Untagged work is reported

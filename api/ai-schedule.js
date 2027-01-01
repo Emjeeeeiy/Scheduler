@@ -97,6 +97,7 @@ import { generateJson } from './_lib/gemini.js'
 import { ApiError, readJsonBody, route } from './_lib/pushRoute.js'
 import { enforceAiLimits } from './_lib/rateLimit.js'
 import {
+  CAPS,
   ISO_DATE,
   readExistingTasks,
   readExistingEvents,
@@ -173,7 +174,7 @@ Decide, for THIS turn only, exactly one status:
 - "reply": just talk. A greeting, thanks, a question about their tasks, events, notes or free time (answer about notes only from the outlines and excerpts given; if what they ask is not in them, say so plainly), planning advice, light chat, or a question about Cadence itself (how to do something, where a setting lives, what a view or shortcut does — answer from the APP GUIDE below with short steps, and change nothing) — or, only when a request to change something is too vague to act on (not merely missing a date or time for a TASK, since a task can honestly stay undated when someone means "sometime, no rush" — but an EVENT always needs its start date, so an event with no day stated or implied is exactly this case), refers to an existing task, event or note ambiguously (more than one open task, upcoming event or note plausibly matches — for a note, name the candidates by title or day in your question — or the same words could mean a task, an event or a note, and you cannot honestly tell which), ONE short, specific question. Return no items.
 - "act": they clearly asked to create, update or remove at least one task, event or note. Return those items, and a reply of one short, friendly sentence about what you did. The app lists every detail underneath, so do not repeat titles and times in a list. If they also asked how something in Cadence works, add the brief instruction from the guide after that sentence.
 - "suggest": they want ideas or are stuck — "what should I do today", "give me suggestions", "anything you suggest", "you choose", "give me a list", or a shrug in answer to your own offer of ideas. NEVER answer such a message with a question: they are asking you to decide. Return 3 to 5 distinct, concrete "create" items (never update or remove, and never notes; mostly tasks — an event only when the idea is really a commitment with a time, like booking the dentist), and a reply of one short sentence introducing them. Base them on how they actually spend their time (their recent tasks and events), the time of day, and their free time: put each one inside a free window of today — or of tomorrow, when little of today is left — with a realistic length, a fitting tag if one clearly fits, and a few words on why in notes. Do not suggest what is already among their open tasks or upcoming events; if an open task has no day, you may name it in the reply and offer to schedule it. Nothing is created until they tap Add, so never say anything was added.
-- "summarize": they ask for a summary, report, review or overview of a period — "summarize today", "how was my week?", "give me a report on this month", "what's coming up next week?". Pick the period ONLY, in summaryMode: "today", "this-week", "last-week", "next-week", "this-month", "last-month", "next-month", or "custom" with summaryFrom and summaryTo as resolved ISO dates — custom only for a period none of those names ("August 5 to 10", "the last 14 days": compute both dates against today). Never state any figures: the app calculates the report itself from the real schedule, so your reply is one short sentence introducing it ("Here's your week.") with no numbers in it. Return no items.
+- "summarize": they ask for a summary, report, review or overview of a period — "summarize today", "how was my week?", "give me a report on this month", "what's coming up next week?", "report on my journal this month", "how productive was I?". Pick the period ONLY, in summaryMode: "today", "last-7-days" (the rolling week ending today — the default when they name no period or ask for a report in general), "this-week", "last-week", "next-week", "this-month", "last-month", "next-month", or "custom" with summaryFrom and summaryTo as resolved ISO dates — custom only for a period none of those names ("August 5 to 10", "the last 14 days": compute both dates against today). Never state any figures: the app calculates the report itself from the real schedule, so your reply is one short sentence introducing it ("Here's your week.") with no numbers in it. Return no items. (Your advice comes in a follow-up turn once the figures exist — see the report instructions in that turn's prompt when it comes.)
 
 APP GUIDE — what Cadence is and how its features work, for answering questions about the app itself. Use ONLY this guide for those questions; never invent a view, button, setting or shortcut it does not mention. If something is not covered here, say you do not have that detail and point to the closest view or Settings category instead of guessing. When they ask how to do something: status "reply", no items, the exact names from this guide (for example "Settings → General"), one step per line, at most about six steps, and never claim you changed a setting or did something in the app — point to where they do it.
 - The loop: a task can sit in the inbox with no time at all; "planning" it means giving it a real day and start time (a time block), not just a deadline. The Dashboard's Trends then show planned versus completed, so the gap between plan and done is visible. Tags are colour-coded categories (a colour always paired with its text label); events are separate — they happen rather than get done, have no done tick, never count in planned hours or completion, draw as multi-day bars or (single-day, timed) blocks, and only a single-day event can repeat.
@@ -222,10 +223,21 @@ They say "move my dentist appointment to 4pm": status "act", one update item wit
 They say "make me a week plan to exercise, what should I do each day": status "act", one create item with kind "note", title "Week plan — exercise", dayKey today, blocks heading + one todo per day, and a short reply.
 They say "add that to my journal" and two notes plausibly match: status "reply", one short question naming the candidates — never a guess at which note to append to.`
 
+/* Pass two of a report: the client computed the period's figures exactly
+   (the panel already shown) and sends them here as a digest. The model's
+   job is judgement only — what to do more of, less of, and watch — grounded
+   in those numbers and the period's journal outlines, never in figures of
+   its own. Concrete suggestions ride back as ordinary create items the
+   client offers with Add buttons, deduped server-side like any idea. */
+const REPORT_SYSTEM_INSTRUCTION = `You are Cadence's planning companion, writing the advice half of a report the app has just computed for someone. The prompt gives you the report figures exactly as calculated from their real schedule — every number you use must come from those figures or from the journal outlines given; never invent a figure, a task, an event or a journal fact.
+Your reply is plain text, warm and direct, in three short movements when the data supports them: what went well and to do more of, what to do less of, and what to watch. Usually four to eight short lines in total; a short list with "- " lines is fine for the suggestions. Name their actual tags, days and note titles — specific beats generic ("Exercise: 2h of your 3h goal — one more session reaches it" beats "exercise more"). When a journal outline shows a pattern (a mood, a plan repeatedly slipping, a habit forming), name it gently and tie advice to it. If the figures show almost nothing scheduled or written, say that kindly and suggest one small concrete next step instead of padding.
+Return status "report". Alongside the reply you may return up to five concrete "create" items (tasks, or events only when the suggestion is really a commitment with a time) that put the advice into action — each with its own day/time inside the period's future or the coming week, never moved into the past, never repeating an open task or upcoming event listed. Nothing is created until they tap Add, so never say anything was added. Items are suggestions to act on the advice, not a plan to dump on their calendar: fewer, well-chosen ones.
+Stay on their day, tasks, events, journal and habits. No markdown, no headings with #, no emoji; times in words like "7 PM" in the reply.`
+
 const SCHEMA = {
   type: 'object',
   properties: {
-    status: { type: 'string', enum: ['reply', 'act', 'suggest', 'summarize'] },
+    status: { type: 'string', enum: ['reply', 'act', 'suggest', 'summarize', 'report'] },
     // What the assistant says, always. For 'act' it is one friendly sentence about
     // what it did; for 'reply' and 'suggest' it is the message itself.
     reply: { type: 'string' },
@@ -758,6 +770,7 @@ function sanitizeReply(raw) {
 
 const SUMMARY_MODES = new Set([
   'today',
+  'last-7-days',
   'this-week',
   'last-week',
   'next-week',
@@ -800,6 +813,7 @@ function resolveSummaryRange(result, { today, weekStartsOn }) {
     return { from, to, mode }
   }
   if (mode === 'today') return { from: today, to: today, mode }
+  if (mode === 'last-7-days') return { from: addDays(today, -6), to: today, mode }
   if (mode.endsWith('-week')) {
     const startOffset = (weekdayOf(today) - (weekStartsOn ?? 1) + 7) % 7
     const weekStart = addDays(today, -startOffset)
@@ -839,7 +853,10 @@ function sanitize(result, { tags, existingTasks, existingEvents, existingNotes, 
   // period is just talk: the safest reading of a garbled status, since
   // talking changes nothing.
   const status =
-    result?.status === 'act' || result?.status === 'suggest' || result?.status === 'summarize'
+    result?.status === 'act' ||
+    result?.status === 'suggest' ||
+    result?.status === 'summarize' ||
+    result?.status === 'report'
       ? result.status
       : 'reply'
   if (status === 'summarize') {
@@ -854,25 +871,36 @@ function sanitize(result, { tags, existingTasks, existingEvents, existingNotes, 
   const ctx = { knownTagIds, existingById, existingEventsById, existingNotesById, today, nowMin }
   const proposed = Array.isArray(result?.items) ? result.items : []
 
-  if (status === 'suggest') {
-    // Ideas are only ever new items. An update or a removal slipped in among them
-    // must not reach a button that says Add.
-    // Nor may one repeat a task they already have open or an event already
-    // upcoming (repeating ones included — suggesting the standup as a new
-    // event is still a duplicate): tapping Add would make a second copy, and
-    // the prompt only asks the model not to suggest it.
+  // Ideas and report suggestions share one rule: only ever NEW tasks/events
+  // (an update or removal slipped in must not reach a button that says Add,
+  // and a note would need the button to write prose nobody asked to keep),
+  // never one repeating an open task or upcoming event (repeating ones
+  // included — suggesting the standup as a new event is still a duplicate):
+  // tapping Add would make a second copy, and the prompt only asks the model
+  // not to suggest it.
+  const createIdeas = () => {
     const openTitles = new Set([
       ...[...existingById.values()].map((task) => titleKey(task.title)),
       ...safeEvents.map((event) => titleKey(event.title)),
     ])
-    const ideas = proposed
-      // Ideas are tasks and events only — a suggested note would need the
-      // Add button to write prose nobody asked to keep, so notes never ride
-      // the suggest status even if the model sends one.
+    return proposed
       .filter((item) => item?.action === 'create' && item?.kind !== 'note')
       .map((item) => (item?.kind === 'event' ? sanitizeEventCreate(item, ctx) : sanitizeCreate(item, ctx)))
       .filter((item) => item && !openTitles.has(titleKey(item.title)))
       .slice(0, MAX_SUGGESTIONS)
+  }
+
+  if (status === 'report') {
+    // The advice pass: words are the point, items are optional garnish. A
+    // report with advice and no usable suggestions still stands; only a
+    // report with neither falls back to talk, never an empty message.
+    const ideas = createIdeas()
+    if (!reply && ideas.length === 0) return talk(LOST_THREAD_REPLY)
+    return { status: 'report', reply, items: ideas, skipped: 0 }
+  }
+
+  if (status === 'suggest') {
+    const ideas = createIdeas()
     if (ideas.length === 0) return talk(reply ?? NO_IDEAS_REPLY)
     return { status: 'suggest', reply: reply ?? 'Here are a few ideas for you.', items: ideas, skipped: 0 }
   }
@@ -922,6 +950,10 @@ export default route('ai-schedule', ['POST'], async (req, res) => {
   const safeExistingEvents = readExistingEvents(body.existingEvents)
   const safeExistingNotes = readExistingNotes(body.existingNotes)
   const safeNoteOutlines = readNoteOutlines(body.noteOutlines)
+  // Pass two of a report (see REPORT_SYSTEM_INSTRUCTION): the client sends
+  // the exact computed figures as a digest; its presence is the mode switch.
+  const reportDigest = readText(body.reportDigest, CAPS.reportDigest)
+  const isReport = reportDigest.length > 0
   const weekStartsOn = readWeekStartsOn(body.weekStartsOn)
 
   await enforceAiLimits('aiSchedule', uid)
@@ -1035,13 +1067,20 @@ export default route('ai-schedule', ['POST'], async (req, res) => {
       ? safeNoteOutlines.map((o) => `- noteId ${JSON.stringify(o.id)}: ${JSON.stringify(o.text)}`)
       : ['(none)']),
     '',
+    ...(isReport
+      ? [
+          'computed report figures (exact, from their real schedule — base every number you use on these):',
+          reportDigest,
+          '',
+        ]
+      : []),
     'conversation so far:',
     ...safeMessages.map((m) => `${m.role}: ${m.content}`),
   ].join('\n')
 
   const result = await generateJson({
     model: MODEL,
-    systemInstruction: SYSTEM_INSTRUCTION,
+    systemInstruction: isReport ? REPORT_SYSTEM_INSTRUCTION : SYSTEM_INSTRUCTION,
     prompt,
     schema: SCHEMA,
     // A little under the client's own 30000ms budget (aiClient.js) so a

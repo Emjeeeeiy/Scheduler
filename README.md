@@ -536,7 +536,10 @@ What the app relies on, and where it's enforced:
   next week's free windows, a sample of recent task and event titles, the open
   tasks, the upcoming events (titles, dates, times and tags — never notes),
   and the journal notes' titles, short excerpts and plain-text outlines of the
-  most recent notes (never images or drawings).
+  most recent notes (never images or drawings). A report's advice pass also
+  sends a digest of the period figures computed on the device (totals, tag
+  hours against goals, journal titles) — numbers derived from the titles,
+  times and outlines already covered above, not a new kind of data.
   What the assistant did in earlier turns
   goes back as plain words — `Created "Gym" on 2026-08-25 at 07:00 for 60 min.` —
   so "make that 8pm instead" has something to point at; those are task and event

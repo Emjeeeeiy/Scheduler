@@ -10,7 +10,7 @@
    outlines of the most recent notes with each chat turn, so it can answer
    from and append to them — likewise never images or drawings. */
 export const AI_DISCLOSURE =
-  'AI features send task and event titles (and, in Ask AI, your messages, the first word of your name, your upcoming events’ titles, times and tags — never their notes — and your journal notes’ titles, short excerpts and plain-text outlines of recent notes, never images or drawings) to Google Gemini. In the Journal, pressing Plan it also sends that note’s text (or your selection) — never its images or drawings. On its free tier, Google may use what it is sent to improve its products.'
+  'AI features send task and event titles (and, in Ask AI, your messages, the first word of your name, your upcoming events’ titles, times and tags — never their notes — and your journal notes’ titles, short excerpts and plain-text outlines of recent notes, never images or drawings) to Google Gemini. In the Journal, pressing Plan it also sends that note’s text (or your selection) — never its images or drawings. A report’s advice pass also sends a digest of the period’s totals computed on your device from that same data. On its free tier, Google may use what it is sent to improve its products.'
 
 /** The shorter line for the Plan it button's tooltip and panel: just the Journal's
     part, where the person is deciding whether to press it. */

@@ -28,8 +28,11 @@ export const CAPS = {
   existingTasks: 40,
   existingEvents: 40,
   existingNotes: 40,
-  noteOutlines: 5,
+  noteOutlines: 10,
   noteOutlineChars: 1500,
+  // The advice pass's computed-figures digest (client-rendered from the
+  // exact local summary — see summaryDigest in shared stats).
+  reportDigest: 6000,
   messages: 12,
   // The first word of an account's display name, so the chat can greet someone by
   // name. Nothing longer is a first name worth sending.

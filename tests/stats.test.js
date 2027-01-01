@@ -12,6 +12,7 @@ import {
   rollUpTags,
   summarize,
   summarizePeriod,
+  summaryDigest,
   tagBreakdown,
   upcomingTasks,
 } from '@cadence/shared/stats.js'
@@ -441,6 +442,57 @@ describe('summarizePeriod', () => {
     assert.match(summary.takeaway, /You have 1 task scheduled \(1h planned\)/)
   })
 
+  it('scales a tag weekly goal to the period length, and leaves goal-less tags null', () => {
+    const goalTags = [
+      { id: 'health', name: 'Health', color: 'var(--color-tag-red)', goalMinutes: 180 },
+      { id: 'work', name: 'Work', color: 'var(--color-tag-blue)' },
+    ]
+    const summary = summarizePeriod({
+      from: '2026-08-24',
+      to: '2026-08-30',
+      tasksOn: byDay({
+        '2026-08-24': [timed('a', '2026-08-24', 540, 60, true, 'health'), timed('b', '2026-08-24', 660, 60, false, 'work')],
+      }),
+      eventsOn: () => [],
+      tags: goalTags,
+      today: '2026-08-30',
+    })
+    const health = summary.byTag.find((r) => r.tag.name === 'Health')
+    const work = summary.byTag.find((r) => r.tag.name === 'Work')
+    assert.equal(health.goalMin, 180) // one week, the goal as-is
+    assert.equal(work.goalMin, null)
+
+    const long = summarizePeriod({
+      from: '2026-08-24',
+      to: '2026-09-22',
+      tasksOn: byDay({ '2026-08-24': [timed('a', '2026-08-24', 540, 60, true, 'health')] }),
+      eventsOn: () => [],
+      tags: goalTags,
+      today: '2026-09-22',
+    })
+    assert.equal(long.byTag.find((r) => r.tag.name === 'Health')?.goalMin, 771)
+  })
+
+  it('collects journal notes by their day, in day order, capped', () => {
+    const notes = [
+      { id: 'n2', title: 'Second', dayKey: '2026-08-26' },
+      { id: 'n1', title: 'First', dayKey: '2026-08-24' },
+      { id: 'n0', title: 'Before', dayKey: '2026-08-20' },
+      { id: 'n9', title: 'Undated', dayKey: null },
+    ]
+    const summary = summarizePeriod({
+      from: '2026-08-24',
+      to: '2026-08-26',
+      tasksOn: () => [],
+      eventsOn: () => [],
+      tags: TAGS,
+      notes,
+      today: '2026-08-26',
+    })
+    assert.equal(summary.journal.count, 2)
+    assert.deepEqual(summary.journal.list.map((n) => n.id), ['n1', 'n2'])
+  })
+
   it('reports an empty past range as nothing to summarize, rate undefined', () => {
     const summary = summarizePeriod({
       from: '2026-08-24',
@@ -455,5 +507,39 @@ describe('summarizePeriod', () => {
     assert.equal(summary.total.completionRate, null)
     assert.equal(summary.busiestDay, null)
     assert.match(summary.takeaway, /Nothing was scheduled/)
+  })
+})
+
+describe('summaryDigest', () => {
+  it('renders the computed figures as lines the advice pass can quote', () => {
+    const summary = summarizePeriod({
+      from: '2026-08-24',
+      to: '2026-08-30',
+      tasksOn: (key) =>
+        key === '2026-08-24'
+          ? [timed('a', '2026-08-24', 540, 120, true, 'health'), timed('b', '2026-08-24', 660, 60, false, 'work')]
+          : [],
+      eventsOn: (key) =>
+        key === '2026-08-25'
+          ? [{ id: 'e1', title: 'Dentist', startDate: '2026-08-25', endDate: '2026-08-25', startMin: 840, durationMin: 60, tagId: null }]
+          : [],
+      tags: [
+        { id: 'health', name: 'Health', color: 'var(--color-tag-red)', goalMinutes: 180 },
+        { id: 'work', name: 'Work', color: 'var(--color-tag-blue)' },
+      ],
+      notes: [{ id: 'n1', title: 'Exercise log', dayKey: '2026-08-24' }],
+      today: '2026-08-30',
+    })
+    const digest = summaryDigest(summary)
+    assert.match(digest, /Period: 2026-08-24 to 2026-08-30 \(7 days, current\)/)
+    assert.match(digest, /Tasks: 2 planned \(3h planned\), 1 done \(2h done\), 50% complete, 1 still open/)
+    assert.match(digest, /- Health: 2h planned, 2h done \(goal 3h for this period\)/)
+    assert.match(digest, /Events \(1\): Dentist \(2026-08-25, 2:00 PM\)/)
+    assert.match(digest, /Journal notes in this period \(1\): “Exercise log” \(2026-08-24\)/)
+    assert.match(digest, /Takeaway: You completed 1 of 2 tasks/)
+  })
+
+  it('is empty for no summary', () => {
+    assert.equal(summaryDigest(null), '')
   })
 })
