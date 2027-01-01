@@ -76,7 +76,7 @@ export function LandingHero() {
       </div>
       </div>
       <a className="landing-hero__scroll" href="#features" aria-label="Scroll down to Features">
-        <span className="uppercase text-[12px]">Scroll</span>
+        <span className="uppercase text-meta">Scroll</span>
         <ArrowDownIcon className="landing-hero__scroll-arrow" aria-hidden="true" />
       </a>
     </section>
