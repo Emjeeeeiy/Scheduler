@@ -46,8 +46,8 @@ function tooltipEdge(index, count) {
  * rather than becoming a two-axis chart. Same hue, light step under dark step.
  * The undone part of the track wears diagonal hatching (dashboard.css),
  * painted under the fill so it shows only above the done level. Today's
- * column is a little wider than the rest and its fill wears the opposite
- * diagonal, so the current day picks itself out without a second colour.
+ * column keeps the same width as every other day; its fill alone wears the
+ * opposite diagonal, so the current day picks itself out by design, not size.
  */
 export function BarChart({ rows, label, emptyText = 'Nothing planned in this range.' }) {
   const [hover, setHover] = useState(null)

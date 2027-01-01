@@ -728,10 +728,11 @@
   border-radius: 3px 3px 0 0;
 }
 
-/* Today, picked out two ways. Its done fill wears the opposite diagonal to
-   the undone hatching above it — engraved in the on-accent ink over the
-   coral, so the current day's progress reads differently from every other
-   day's without a second colour. */
+/* Today is picked out by its fill alone — same width as every other bar.
+   Its done fill wears the opposite diagonal to the undone hatching above
+   it, engraved in the on-accent ink over the coral, so the current day's
+   progress reads differently from every other day's without a second
+   colour and without stealing width from its neighbours. */
 .chart__fill--today {
   background-image: repeating-linear-gradient(
     -45deg,
@@ -740,17 +741,11 @@
   );
 }
 
-/* ...and on a desktop its column is a little wider, bar included. A phone's
-   columns are already narrow enough that stealing width from the neighbours
-   would crowd the labels for no readable gain, so there every day keeps the
-   same width and only the fill pattern marks today. */
+/* On a desktop every bar is a little wider; a phone's columns are already
+   narrow, so there the 24px cap stands and today's pattern alone marks it. */
 @media (min-width: 901px) {
-  .chart__band--today {
-    flex: 1.35;
-  }
-
-  .chart__band--today .chart__bar {
-    max-width: 32px;
+  .chart__bar {
+    max-width: 30px;
   }
 }
 
