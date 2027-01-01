@@ -568,7 +568,12 @@
 }
 
 .chart__swatch--planned {
-  background: var(--color-surface-2);
+  background-color: var(--color-surface-2);
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--color-gridline) 0 1px,
+    transparent 1px 8px
+  );
   border: 1px solid var(--color-border);
 }
 
@@ -689,6 +694,20 @@
   /* Rounded at the data end, square at the baseline. */
   border-radius: 4px 4px 0 0;
   min-height: 2px;
+}
+
+/* Diagonal hatching over the planned part of the bar — the same 45° recipe
+   the month's outside days wear (calendar.css). It is painted on the bar
+   itself, underneath the fill, so it shows only where planned time is still
+   undone: the coral fill covers the bottom, and a finished day (fill to the
+   top) shows none of it. The loading skeleton borrows .chart__bar for its
+   placeholder columns and keeps its plain pulse instead. */
+.chart__bar:not(.skel) {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--color-gridline) 0 1px,
+    transparent 1px 8px
+  );
 }
 
 .chart__fill {

@@ -44,6 +44,8 @@ function tooltipEdge(index, count) {
  * Hours per day, as columns. Planned time is the track and completed time the
  * fill inside it — one measure in two states, so it stays on a single scale
  * rather than becoming a two-axis chart. Same hue, light step under dark step.
+ * The undone part of the track wears diagonal hatching (dashboard.css),
+ * painted under the fill so it shows only above the done level.
  */
 export function BarChart({ rows, label, emptyText = 'Nothing planned in this range.' }) {
   const [hover, setHover] = useState(null)
