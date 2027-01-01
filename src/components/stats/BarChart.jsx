@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { durationLabel, toHours, todayKey } from '@cadence/shared/date.js'
-import { BACK_RANK, useBackLayer } from '../../lib/useBackLayer.js'
+import { useModalA11y } from '../../lib/useModalA11y.js'
 import { useRevealOnView } from '../../lib/useRevealOnView.js'
 import { CloseIcon } from '../icons.jsx'
 
@@ -259,28 +260,20 @@ export function BarChart({ rows, label, emptyText = 'Nothing planned in this ran
   )
 }
 
+/* Portalled to <body> for the same reason DockedLayer exists: `position:
+   fixed` escapes this chart's box but not its stacking context — the chart
+   sits inside `.app-content` (z-index 1), so a modal opened here painted
+   UNDER the sticky top bar and fixed bottom tab bar on a phone, with the
+   table's first/last rows hidden behind them. On <body> its own z-index
+   (50) is the one that counts, above both bars. Only ever mounted by a
+   click, so it never renders on the server. */
 function ChartTableModal({ id, label, rows, onClose }) {
-  useEffect(() => {
-    function onKeyDown(event) {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  const panelRef = useRef(null)
+  useModalA11y(panelRef, { onClose })
 
-  // The phone's Back button closes it too (see backStack.js).
-  useBackLayer(
-    true,
-    () => {
-      onClose()
-      return true
-    },
-    BACK_RANK.modal,
-  )
-
-  return (
+  return createPortal(
     <div className="modal" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal__panel" role="dialog" aria-modal="true" aria-label={label}>
+      <div ref={panelRef} className="modal__panel" role="dialog" aria-modal="true" aria-label={label}>
         <div className="modal__head">
           <h2 className="modal__title">{label}</h2>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
@@ -311,6 +304,7 @@ function ChartTableModal({ id, label, rows, onClose }) {
           </tbody>
         </table>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

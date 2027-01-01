@@ -12,7 +12,7 @@
  * The animation itself is CSS and is checked by chartMotion.test.js; this is the
  * switch that decides which class the CSS sees.
  */
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays, todayKey } from '@cadence/shared/date.js'
 import { BarChart } from '../src/components/stats/BarChart.jsx'
@@ -256,5 +256,27 @@ describe('BarChart — today', () => {
     const { container } = render(<BarChart rows={ROWS} label="Planned" />)
     expect(container.querySelector('.chart__band--today')).toBeNull()
     expect(container.querySelector('.chart__fill--today')).toBeNull()
+  })
+})
+
+describe('BarChart — table view', () => {
+  // Regression: the table dialog was rendered inside the chart, inside
+  // `.app-content` (a z-index:1 stacking context), so on a phone it painted
+  // UNDER the sticky top bar and fixed bottom tab bar and its first/last
+  // rows were hidden behind them. It now portals to <body> like every other
+  // layer that must escape the content column.
+  it('opens on <body>, outside the chart’s own subtree, and closes from Close', () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const { container } = render(<BarChart rows={ROWS} label="Planned versus completed" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Table view' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Planned versus completed' })
+    expect(container.contains(dialog)).toBe(false)
+    expect(dialog.parentElement.parentElement).toBe(document.body)
+    expect(within(dialog).getByText('Day')).toBeTruthy()
+    expect(within(dialog).getByText('Tue')).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Planned versus completed' })).toBeNull()
   })
 })
