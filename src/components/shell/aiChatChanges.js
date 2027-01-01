@@ -60,6 +60,8 @@ function eventDurationOf(startMin, endMin, before) {
 
 /** The block an item will occupy on a day, or null when it has no time to clash. */
 function blockOf(item, before) {
+  // A note occupies no time on a day, so it can never clash — no block.
+  if (item.kind === 'note') return null
   if (item.kind === 'event') {
     if (item.action === 'remove') return null
     if (item.action === 'create') {
@@ -126,6 +128,7 @@ function clashNote(clashes) {
  * @param context
  *   tasks     every task, as they are right now (for "was" and for titles)
  *   events    every event, as they are right now (same, for event items)
+ *   notes     every journal note's metadata (same, for note items)
  *   tags      the account's tags
  *   dayItems  (dayKey) => the timed tasks and single-day events already on that
  *             day, each { id, title, startMin, durationMin }
@@ -136,25 +139,32 @@ function clashNote(clashes) {
  */
 export function describeChanges(
   items,
-  { tasks = [], events = [], tags = [], dayItems = () => [], today, nowMin = null },
+  { tasks = [], events = [], notes = [], tags = [], dayItems = () => [], today, nowMin = null },
 ) {
   const taskById = new Map(tasks.map((task) => [task.id, task]))
   const eventById = new Map(events.map((event) => [event.id, event]))
+  const noteById = new Map(notes.map((note) => [note.id, note]))
   const tagById = new Map(tags.map((tag) => [tag.id, tag]))
   const tagName = (id) => tagById.get(id)?.name ?? 'No tag'
   const beforeOf = (item) =>
-    item.kind === 'event' ? eventById.get(item.eventId) : taskById.get(item.taskId)
+    item.kind === 'note'
+      ? noteById.get(item.noteId)
+      : item.kind === 'event'
+        ? eventById.get(item.eventId)
+        : taskById.get(item.taskId)
 
   // Items about to move or go are not obstacles where they were: an update has
   // its own new block below, and a removed task or event leaves its slot free.
   const leaving = new Set(
-    items.filter((i) => i.action !== 'create').map((i) => (i.kind === 'event' ? i.eventId : i.taskId)),
+    items
+      .filter((i) => i.action !== 'create')
+      .map((i) => (i.kind === 'note' ? i.noteId : i.kind === 'event' ? i.eventId : i.taskId)),
   )
   const blocks = items.map((item) => blockOf(item, beforeOf(item)))
 
   return items.map((item, index) => {
     const before = beforeOf(item)
-    const kind = item.kind === 'event' ? 'event' : 'task'
+    const kind = item.kind === 'event' ? 'event' : item.kind === 'note' ? 'note' : 'task'
     const issues = item.issues ?? []
     const block = blocks[index]
     const warnings = []
@@ -181,16 +191,19 @@ export function describeChanges(
       )
     }
     if (issues.includes('date')) warnings.push('Couldn’t read the day that was given — please check it.')
+    if (issues.includes('content')) warnings.push('Some of the writing couldn’t be used, so part of it was left out.')
 
     if (item.action === 'remove') {
-      const title = before?.title ?? (kind === 'event' ? 'an event' : 'a task')
+      const title = before?.title ?? (kind === 'note' ? 'a note' : kind === 'event' ? 'an event' : 'a task')
       const meta = before
-        ? kind === 'event'
-          ? [
-              eventDayLabel(before.startDate, before.endDate, today),
-              hasTime(before.startMin) ? timeLabel(before.startMin) : 'All day',
-            ]
-          : [dayLabel(before.date, today), timeLabel(before.startMin)]
+        ? kind === 'note'
+          ? [dayLabel(before.dayKey, today)]
+          : kind === 'event'
+            ? [
+                eventDayLabel(before.startDate, before.endDate, today),
+                hasTime(before.startMin) ? timeLabel(before.startMin) : 'All day',
+              ]
+            : [dayLabel(before.date, today), timeLabel(before.startMin)]
         : []
       return {
         action: 'remove',
@@ -201,11 +214,35 @@ export function describeChanges(
         tag: null,
         note: null,
         warnings,
-        context: kind === 'event' ? `Removed event "${title}".` : `Removed "${title}".`,
+        context:
+          kind === 'note'
+            ? `Removed note "${title}".`
+            : kind === 'event'
+              ? `Removed event "${title}".`
+              : `Removed "${title}".`,
       }
     }
 
     if (item.action === 'update') {
+      // A note update is an append, and says so: the writing that was already
+      // there is untouched, which is the whole point of saying it this way.
+      if (kind === 'note') {
+        const blocks = Array.isArray(item.blocks) ? item.blocks : []
+        const beforeTitle = before?.title ?? 'a note'
+        return {
+          action: 'update',
+          kind,
+          title: beforeTitle,
+          meta: [],
+          changes: [
+            `Added ${blocks.length} new ${blocks.length === 1 ? 'block' : 'blocks'} at the end`,
+          ],
+          tag: null,
+          note: null,
+          warnings,
+          context: `Appended to note "${beforeTitle}": ${blocks.length} new ${blocks.length === 1 ? 'block' : 'blocks'}.`,
+        }
+      }
       const patch = item.patch ?? {}
       const beforeTitle = before?.title ?? (kind === 'event' ? 'an event' : 'a task')
       const changes = []
@@ -290,6 +327,31 @@ export function describeChanges(
     }
 
     // create
+    if (kind === 'note') {
+      const blocks = Array.isArray(item.blocks) ? item.blocks : []
+      const todos = blocks.filter((block) => block.type === 'todo').length
+      const meta = [
+        dayLabel(item.dayKey, today),
+        todos > 0 ? `${todos} to-do ${todos === 1 ? 'item' : 'items'}` : `${blocks.length} blocks`,
+      ]
+      const when = [
+        item.dayKey ? `on ${item.dayKey}` : 'with no day',
+        `with ${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'}`,
+      ].join(' ')
+      return {
+        action: 'create',
+        kind,
+        title: item.title,
+        meta,
+        changes: [],
+        tag: null,
+        note: null,
+        warnings,
+        when,
+        context: `Created note "${item.title}" ${when}.`,
+      }
+    }
+
     if (kind === 'event') {
       const duration = eventDurationOf(item.startMin, item.endMin)
       const timed = hasTime(item.startMin)

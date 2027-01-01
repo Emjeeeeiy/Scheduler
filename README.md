@@ -521,7 +521,7 @@ What the app relies on, and where it's enforced:
   (`MCP_ACCESS`: read / write / full) that decides which tools are even offered.
   Deletes are the app's soft deletes. Whoever holds the key reaches that one
   account's tasks, events and Journal, so it is off until configured.
-- **What reaches Gemini.** Task and event titles, and the messages typed into Ask AI. The one
+- **What reaches Gemini.** Task and event titles, note excerpts/outlines (below), and the messages typed into Ask AI. The one
   place the text someone *wrote* leaves the device on the app's own initiative is
   the Journal's **Plan it** (`/api/note-tasks`; the MCP connector above is the
   owner's separate, opt-in route) — and only when it is pressed, never in the
@@ -534,7 +534,9 @@ What the app relies on, and where it's enforced:
   sends the conversation, the first word of the account's display name (so it can
   greet you; never the whole name, and never an email address), tag names, the
   next week's free windows, a sample of recent task and event titles, the open
-  tasks, and the upcoming events (titles, dates, times and tags — never notes).
+  tasks, the upcoming events (titles, dates, times and tags — never notes),
+  and the journal notes' titles, short excerpts and plain-text outlines of the
+  most recent notes (never images or drawings).
   What the assistant did in earlier turns
   goes back as plain words — `Created "Gym" on 2026-08-25 at 07:00 for 60 min.` —
   so "make that 8pm instead" has something to point at; those are task and event

@@ -68,7 +68,7 @@ vi.mock('../src/state/AuthContext.jsx', () => ({
   useAuth: () => ({
     emailVerified: mockEmailVerified,
     resendVerification,
-    user: mockDisplayName === null ? null : { displayName: mockDisplayName },
+    user: mockDisplayName === null ? { uid: 'test-uid' } : { uid: 'test-uid', displayName: mockDisplayName },
   }),
 }))
 
@@ -112,11 +112,36 @@ vi.mock('../src/lib/aiClient.js', () => ({
   aiScheduleAi: vi.fn(),
 }))
 
+// The journal seam (useJournalNotes/useJournalActions) and the one-shot body
+// read an append needs — mocked at the same seams the real modal uses, so
+// these tests prove the chat's writes, not Firestore's.
+let mockJournalNotes = []
+const mockJournalActions = {
+  createNote: vi.fn(() => ({ id: 'note-new', committed: Promise.resolve() })),
+  saveNote: vi.fn(async () => {}),
+  trashNote: vi.fn(async () => {}),
+  restoreNote: vi.fn(async () => {}),
+}
+const mockGetDoc = vi.fn()
+vi.mock('../src/state/useJournal.js', () => ({
+  useJournalNotes: () => ({ notes: mockJournalNotes }),
+  useJournalActions: () => mockJournalActions,
+}))
+vi.mock('../src/state/journalData.js', () => ({
+  bodyRef: () => ({}),
+}))
+vi.mock('../src/firebase.js', () => ({ db: {} }))
+vi.mock('firebase/firestore', () => ({ getDoc: (...args) => mockGetDoc(...args) }))
+
 beforeEach(() => {
   vi.clearAllMocks()
   mockTasks = []
   mockDayItems = []
   mockEvents = []
+  mockJournalNotes = []
+  // No cached body by default: outlines simply skip notes this device has
+  // never opened, and no append test runs without setting its own body.
+  mockGetDoc.mockRejectedValue(new Error('not cached'))
   mockEmailVerified = true
   mockDisplayName = null
   mockMin = 19 * 60
@@ -432,6 +457,142 @@ describe('AiChatModal', () => {
     expect(restoreItem).toHaveBeenCalledWith('event', 'event-1')
   })
 
+  it('a create note writes one note with a real body, and undo trashes it', async () => {
+    aiScheduleAi.mockResolvedValue({
+      status: 'act',
+      reply: null,
+      items: [
+        {
+          action: 'create',
+          kind: 'note',
+          title: 'Week plan — exercise',
+          dayKey: '2027-08-25',
+          blocks: [
+            { type: 'heading', text: 'This week' },
+            { type: 'todo', text: 'Monday: 30-minute walk' },
+            { type: 'todo', text: 'Wednesday: swim' },
+          ],
+        },
+      ],
+    })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('make me a week plan to exercise')
+    await act(async () => {
+      send()
+    })
+
+    expect(mockJournalActions.createNote).toHaveBeenCalledTimes(1)
+    const [draft] = mockJournalActions.createNote.mock.calls[0]
+    expect(draft).toMatchObject({ title: 'Week plan — exercise', dayKey: '2027-08-25' })
+    expect(draft.doc.content.map((node) => node.type)).toEqual(['heading', 'taskList'])
+    expect(draft.excerpt).toContain('This week')
+    expect(addTask).not.toHaveBeenCalled()
+    expect(addEvent).not.toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.click(undoButton())
+    })
+    expect(mockJournalActions.trashNote).toHaveBeenCalledWith('note-new')
+  })
+
+  it('an append re-reads the body, saves old writing plus the new blocks, and undo restores the snapshot', async () => {
+    const originalJson = JSON.stringify({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Dear diary' }] }],
+    })
+    mockJournalNotes = [
+      { id: 'note-1', title: 'Exercise log', dayKey: '2026-08-24', excerpt: 'Ran 5k', updatedAt: 1 },
+    ]
+    mockGetDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({ json: originalJson, schemaVersion: 1 }),
+    })
+    aiScheduleAi.mockResolvedValue({
+      status: 'act',
+      reply: null,
+      items: [
+        {
+          action: 'update',
+          kind: 'note',
+          noteId: 'note-1',
+          blocks: [{ type: 'todo', text: 'Friday: tempo run' }],
+        },
+      ],
+    })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('add a friday run to my exercise log')
+    await act(async () => {
+      send()
+    })
+
+    // The offered-notes payload is metadata only, most recent first.
+    expect(aiScheduleAi.mock.calls[0][0].existingNotes).toEqual([
+      { id: 'note-1', title: 'Exercise log', dayKey: '2026-08-24', excerpt: 'Ran 5k' },
+    ])
+
+    expect(mockJournalActions.saveNote).toHaveBeenCalledTimes(1)
+    const [noteId, body] = mockJournalActions.saveNote.mock.calls[0]
+    expect(noteId).toBe('note-1')
+    expect(body.title).toBe('Exercise log')
+    const savedDoc = JSON.parse(body.json)
+    expect(savedDoc.content).toHaveLength(2)
+    expect(savedDoc.content[0].content[0].text).toBe('Dear diary')
+    expect(savedDoc.content[1].type).toBe('taskList')
+
+    await act(async () => {
+      fireEvent.click(undoButton())
+    })
+    expect(mockJournalActions.saveNote).toHaveBeenCalledTimes(2)
+    expect(mockJournalActions.saveNote.mock.calls[1][1].json).toBe(originalJson)
+  })
+
+  it('an append to a note whose body cannot be read writes nothing and says so', async () => {
+    mockJournalNotes = [
+      { id: 'note-1', title: 'Exercise log', dayKey: '2026-08-24', excerpt: 'Ran 5k', updatedAt: 1 },
+    ]
+    mockGetDoc.mockResolvedValue({ exists: () => false, data: () => ({}) })
+    aiScheduleAi.mockResolvedValue({
+      status: 'act',
+      reply: null,
+      items: [
+        { action: 'update', kind: 'note', noteId: 'note-1', blocks: [{ type: 'todo', text: 'Friday run' }] },
+      ],
+    })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('add a friday run to my exercise log')
+    await act(async () => {
+      send()
+    })
+    expect(mockJournalActions.saveNote).not.toHaveBeenCalled()
+    expect(pushError).toHaveBeenCalled()
+  })
+
+  it('a remove note waits for confirmation naming the note, and undo restores it', async () => {
+    mockJournalNotes = [
+      { id: 'note-1', title: 'Exercise log', dayKey: '2026-08-24', excerpt: 'Ran 5k', updatedAt: 1 },
+    ]
+    aiScheduleAi.mockResolvedValue({
+      status: 'act',
+      reply: null,
+      items: [{ action: 'remove', kind: 'note', noteId: 'note-1' }],
+    })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('delete my exercise log')
+    await act(async () => {
+      send()
+    })
+
+    expect(screen.getByText('Remove 1 note: “Exercise log”?')).toBeTruthy()
+    expect(mockJournalActions.trashNote).not.toHaveBeenCalled()
+    await confirmRemoval()
+    expect(mockJournalActions.trashNote).toHaveBeenCalledWith('note-1')
+
+    await act(async () => {
+      fireEvent.click(undoButton())
+    })
+    expect(mockJournalActions.restoreNote).toHaveBeenCalledWith('note-1')
+  })
+
   it('a mixed batch (create + remove in one turn) applies both and reports both in one summary, with one Undo that reverses both', async () => {
     mockTasks = [{ id: 'task-2', title: 'Old thing', date: null, startMin: null, durationMin: null, tagId: null, done: false, createdAt: 1 }]
     aiScheduleAi.mockResolvedValue({
@@ -632,7 +793,7 @@ describe('the chat layout', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Good evening' })).toBeTruthy()
     expect(
       screen.getByText(
-        /Ask me to add, move or clear tasks and events, to explain how anything in Cadence works — or for ideas when you're stuck\. I'll check before deleting anything\./,
+        /Ask me to add, move or clear tasks and events, to write in your journal, to explain how anything in Cadence works — or for ideas when you're stuck\. I'll check before deleting anything\./,
       ),
     ).toBeTruthy()
     const examples = within(screen.getByRole('list', { name: 'Examples' })).getAllByRole('button')
@@ -823,7 +984,10 @@ describe('the chat layout', () => {
     // The panel is a local computation, not sent back to the model next turn:
     // only the intro and takeaway go back as the assistant's words.
     fireEvent.change(screen.getByPlaceholderText('Reply…'), { target: { value: 'thanks' } })
-    send()
+    // Awaited: the turn now reads cached note outlines before it asks.
+    await act(async () => {
+      send()
+    })
     const sent = aiScheduleAi.mock.calls.at(-1)[0]
     expect(sent.weekStartsOn).toBe(1)
     expect(sent.messages.some((m) => typeof m === 'string' && m.includes('50%'))).toBe(false)

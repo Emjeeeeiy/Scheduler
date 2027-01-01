@@ -301,6 +301,48 @@ describe('describeChanges — events', () => {
   })
 })
 
+describe('describeChanges — notes', () => {
+  const LOG = { id: 'n1', title: 'Exercise log', dayKey: '2026-08-24', excerpt: 'Ran 5k' }
+  const noteCreate = (fields = {}) => ({
+    action: 'create',
+    kind: 'note',
+    title: 'Week plan — exercise',
+    dayKey: '2026-08-25',
+    blocks: [
+      { type: 'heading', text: 'This week' },
+      { type: 'todo', text: 'Monday walk' },
+      { type: 'todo', text: 'Wednesday swim' },
+    ],
+    issues: [],
+    ...fields,
+  })
+  const noteOne = (item, extra = {}) => one(item, { notes: [LOG], ...extra })
+
+  it('a created note reads with its day and checklist count, and says "note" to the next request', () => {
+    const row = noteOne(noteCreate())
+    assert.equal(row.kind, 'note')
+    assert.deepEqual(row.meta, ['Tomorrow', '2 to-do items'])
+    assert.equal(row.context, 'Created note "Week plan — exercise" on 2026-08-25 with 3 blocks.')
+  })
+
+  it('an appended note says a section was added at the end, never a rewrite', () => {
+    const row = noteOne({ action: 'update', kind: 'note', noteId: 'n1', blocks: [{ type: 'todo', text: 'Friday run' }], issues: [] })
+    assert.deepEqual(row.changes, ['Added 1 new block at the end'])
+    assert.equal(row.context, 'Appended to note "Exercise log": 1 new block.')
+  })
+
+  it('a removed note names its day and says "note" to the next request', () => {
+    const row = noteOne({ action: 'remove', kind: 'note', noteId: 'n1', issues: [] })
+    assert.deepEqual(row.meta, ['Today'])
+    assert.equal(row.context, 'Removed note "Exercise log".')
+  })
+
+  it('reports writing that could not be used', () => {
+    const row = noteOne(noteCreate({ issues: ['content'] }))
+    assert.deepEqual(row.warnings, ['Some of the writing couldn’t be used, so part of it was left out.'])
+  })
+})
+
 describe('skippedNote', () => {
   it('says nothing when nothing was left out, or when the count is not a count', () => {
     for (const none of [0, undefined, null, -1, 1.5, Number.NaN, '2']) assert.equal(skippedNote(none), null)

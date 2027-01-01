@@ -1256,6 +1256,122 @@ describe('ai-schedule', () => {
     })
   })
 
+  describe('notes', () => {
+    const existingNotes = [
+      { id: 'note-1', title: 'Exercise log', dayKey: '2026-08-24', excerpt: 'Ran 5k' },
+    ]
+    const withNotes = { ...base, existingNotes }
+    const validNote = {
+      action: 'create',
+      kind: 'note',
+      noteId: null,
+      title: 'Week plan — exercise',
+      dayKey: '2026-08-24',
+      blocks: [
+        { type: 'heading', text: 'This week' },
+        { type: 'todo', text: 'Monday: 30-minute walk' },
+        { type: 'todo', text: 'Wednesday: swim' },
+      ],
+    }
+
+    it('creates a note with sanitized blocks, dropping unknown types and saying so', async () => {
+      const item = await sanitized(
+        {
+          ...validNote,
+          blocks: [
+            { type: 'heading', text: '  This week  ' },
+            { type: 'table', text: 'not a block type' },
+            { type: 'todo', text: 'Monday: 30-minute walk', deletedAt: 123 },
+            { type: 'todo', text: '   ' },
+          ],
+        },
+        withNotes,
+      )
+      expect(item).toEqual({
+        action: 'create',
+        kind: 'note',
+        title: 'Week plan — exercise',
+        dayKey: '2026-08-24',
+        blocks: [
+          { type: 'heading', text: 'This week' },
+          { type: 'todo', text: 'Monday: 30-minute walk' },
+        ],
+        issues: ['content'],
+      })
+    })
+
+    it('a note may honestly have no day; an unreadable one is reported and the note stands alone', async () => {
+      const dateless = await sanitized({ ...validNote, dayKey: null }, withNotes)
+      expect(dateless).toMatchObject({ dayKey: null, issues: [] })
+      const bogus = await sanitized({ ...validNote, dayKey: 'Friday-ish' }, withNotes)
+      expect(bogus).toMatchObject({ dayKey: null, issues: ['date'] })
+    })
+
+    it('caps block count, per-block text and total text', async () => {
+      const blocks = Array.from({ length: 60 }, (_, i) => ({ type: 'paragraph', text: `Block ${i}` }))
+      blocks[0] = { type: 'paragraph', text: 'x'.repeat(900) }
+      const item = await sanitized({ ...validNote, blocks }, withNotes)
+      expect(item.blocks).toHaveLength(40)
+      expect([...item.blocks[0].text]).toHaveLength(500)
+      expect(item.issues).toContain('content')
+    })
+
+    it('drops a note create with no usable blocks, counted as skipped', async () => {
+      generateJson.mockResolvedValue({
+        status: 'act',
+        reply: null,
+        items: [{ ...validNote, blocks: [{ type: 'table', text: 'x' }] }, validCreate],
+      })
+      const res = fakeRes()
+      await aiScheduleHandler(fakeReq({ body: withNotes }), res)
+      expect(res.body.items).toHaveLength(1)
+      expect(res.body.items[0].kind).toBe('task')
+      expect(res.body.skipped).toBe(1)
+    })
+
+    it('appends by noteId from the offered list only — never an invented one', async () => {
+      const item = await sanitized(
+        { ...validNote, action: 'update', title: null, noteId: 'note-1' },
+        withNotes,
+      )
+      expect(item).toEqual({
+        action: 'update',
+        kind: 'note',
+        noteId: 'note-1',
+        blocks: validNote.blocks,
+        issues: [],
+      })
+
+      generateJson.mockResolvedValue({
+        status: 'act',
+        reply: null,
+        items: [{ ...validNote, action: 'update', title: null, noteId: 'made-up' }],
+      })
+      const res = fakeRes()
+      await aiScheduleHandler(fakeReq({ body: withNotes }), res)
+      expect(res.body.status).toBe('reply')
+    })
+
+    it('removes a note by offered noteId only', async () => {
+      const item = await sanitized(
+        { ...validNote, action: 'remove', title: null, dayKey: null, blocks: [], noteId: 'note-1' },
+        withNotes,
+      )
+      expect(item).toEqual({ action: 'remove', kind: 'note', noteId: 'note-1', issues: [] })
+    })
+
+    it('never suggests a note: ideas stay tasks and events', async () => {
+      generateJson.mockResolvedValue({
+        status: 'suggest',
+        reply: 'Ideas',
+        items: [validNote, { ...validCreate, title: 'Read' }],
+      })
+      const res = fakeRes()
+      await aiScheduleHandler(fakeReq({ body: withNotes }), res)
+      expect(res.body.items.map((item) => item.title)).toEqual(['Read'])
+    })
+  })
+
   /* Times go to the model as "HH:MM" and come back as "HH:MM". Printing minute
      counts in a long prompt is where it used to slip. */
   describe('the prompt', () => {

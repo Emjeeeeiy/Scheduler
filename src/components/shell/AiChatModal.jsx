@@ -10,6 +10,18 @@ import { freeSlots } from '@cadence/shared/slots.js'
 import { summarizePeriod } from '@cadence/shared/stats.js'
 import { aiScheduleAi } from '../../lib/aiClient.js'
 import { AI_DISCLOSURE } from '../../lib/aiDisclosure.js'
+import { getDoc } from 'firebase/firestore'
+import { db } from '../../firebase.js'
+import { useJournalActions, useJournalNotes } from '../../state/useJournal.js'
+import { bodyRef } from '../../state/journalData.js'
+import {
+  appendBlocksToDoc,
+  bodyBytes,
+  docFromBlocks,
+  normalizeNoteBody,
+  noteOutline,
+  summarizeDoc,
+} from '@cadence/shared/journal.js'
 import { ArrowUpIcon, ClockIcon, CloseIcon, WarningIcon } from '../icons.jsx'
 import { TagGlyph } from '../editors/TagGlyph.jsx'
 import { changesContext, describeChanges, firstNameOf, greetingFor, ideasContext, skippedNote } from './aiChatChanges.js'
@@ -47,6 +59,11 @@ const MAX_HISTORY = 15
 // How many of the account's current open (not done) tasks are offered as
 // real update/remove targets — see api/ai-schedule.js's own MAX_EXISTING.
 const MAX_EXISTING = 40
+// Journal offers mirror the server caps (api/_lib/aiInput.js): metadata for
+// up to 40 notes, outlines for the 5 most recent at 1,500 chars each.
+const MAX_EXISTING_NOTES = 40
+const MAX_NOTE_OUTLINES = 5
+const NOTE_OUTLINE_CHARS = 1500
 
 // Said when no answer came back (offline, a timeout, Gemini busy), with a Try
 // again button under it. It is marked `failed` and never sent back to the model as
@@ -161,11 +178,12 @@ function Mark({ large = false }) {
 }
 
 /** The command palette's "AI" entry point: a small chat, not a form. It talks about
-    the day, and one or several tasks and events can be created, changed, or
-    removed directly from a plain-language prompt, without ever opening an
-    editor modal — a second, separate door from the editors' own AI enrichment,
-    which stays untouched. When someone is stuck it offers a few ideas, each of
-    which becomes an item only on its own Add.
+    the day, and one or several tasks, events and journal notes can be created,
+    changed, or removed directly from a plain-language prompt, without ever
+    opening an editor modal — a second, separate door from the editors' own AI
+    enrichment, which stays untouched. A note edit only ever appends. When
+    someone is stuck it offers a few ideas, each of which becomes an item only
+    on its own Add.
 
     Follows the app's one modal convention exactly: useModalA11y owns the
     focus trap, initial focus, Escape, and body scroll lock on its own — see
@@ -300,6 +318,12 @@ export function AiChatModal({ onClose, expandFrom = null }) {
   // Only this one word of the account's name is ever sent, to greet someone by.
   const firstName = firstNameOf(user?.displayName)
   const now = useNow()
+  // The journal seam, mounted only while the chat is open: the metadata list
+  // offers append/remove targets, the actions write. A second metadata
+  // listener while the Journal page is also mounted is Firestore-deduped
+  // underneath, and this unmounts with the dialog.
+  const { notes: journalNotes } = useJournalNotes()
+  const journalActions = useJournalActions()
 
   const panelRef = useRef(null)
   const inputRef = useRef(null)
@@ -514,11 +538,70 @@ export function AiChatModal({ onClose, expandFrom = null }) {
       .map((e) => ({ title: e.title, tagId: e.tagId, durationMin: e.durationMin, startMin: e.startMin }))
   }
 
+  /** The journal notes an append/remove may target — metadata only (title,
+      day, excerpt), most recently edited first, trashed notes excluded by
+      useJournalNotes. The server drops any noteId not in this same list. */
+  function buildExistingNotes() {
+    return [...journalNotes]
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .slice(0, MAX_EXISTING_NOTES)
+      .map((n) => ({ id: n.id, title: n.title, dayKey: n.dayKey, excerpt: n.excerpt }))
+  }
+
+  /** Plain-line outlines of the most recent notes, read from the local cache
+      only: a body never downloaded on this device is skipped (its excerpt in
+      the metadata list above still identifies it), rather than a chat turn
+      waiting on the network to read someone's journal. Drawings and images
+      contribute nothing — noteOutline only ever returns text lines. */
+  async function buildNoteOutlines() {
+    const uid = user?.uid
+    if (!uid) return []
+    const recent = [...journalNotes]
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .slice(0, MAX_NOTE_OUTLINES)
+    const outlines = []
+    for (const note of recent) {
+      try {
+        const snap = await getDoc(bodyRef(db, uid, note.id), { source: 'cache' })
+        if (!snap.exists()) continue
+        const body = normalizeNoteBody(snap.data())
+        const outline = noteOutline(JSON.parse(body.json), NOTE_OUTLINE_CHARS)
+        if (outline) outlines.push({ id: note.id, text: outline })
+      } catch {
+        // Not cached here, or not readable as a document — skipped, and the
+        // metadata above still offers the note as a target.
+      }
+    }
+    return outlines
+  }
+
   /** The reply's items as rows (aiChatChanges.js), judged against the plan as it is
       right now — so an idea added a minute after it was offered is checked for a
       clash with what is on the day by then, not when it was suggested. */
   function rowsFor(items) {
-    return describeChanges(items, { tasks, events, tags, dayItems: timedItemsOn, today: now.key, nowMin: now.min })
+    return describeChanges(items, { tasks, events, notes: journalNotes, tags, dayItems: timedItemsOn, today: now.key, nowMin: now.min })
+  }
+
+  /** One note's body, read fresh for an append — never from the metadata
+      list's excerpt. A body that isn't on this device (never opened here, no
+      connection) throws rather than appends to an assumed empty note: saving
+      over a document we could not read would erase the writing we could not
+      see, which is the one failure this feature must never have. */
+  async function readNoteForAppend(noteId) {
+    const uid = user?.uid
+    if (!uid || !journalActions) throw new Error('Journal is not available.')
+    const snap = await getDoc(bodyRef(db, uid, noteId))
+    if (!snap.exists()) throw new Error('That note could not be read on this device.')
+    const body = normalizeNoteBody(snap.data())
+    if (!body.valid) throw new Error('That note could not be read on this device.')
+    let doc
+    try {
+      doc = JSON.parse(body.json)
+    } catch {
+      throw new Error('That note could not be read on this device.')
+    }
+    if (!doc || typeof doc !== 'object') throw new Error('That note could not be read on this device.')
+    return { body, doc }
   }
 
   /** Sequential, not Promise.all — a partial failure part-way through is far
@@ -544,11 +627,48 @@ export function AiChatModal({ onClose, expandFrom = null }) {
     const { created, removed, updated } = outcome
 
     for (const item of items) {
-      const kind = item.kind === 'event' ? 'event' : 'task'
+      const kind = item.kind === 'event' ? 'event' : item.kind === 'note' ? 'note' : 'task'
       if (item.action === 'remove') {
-        if (kind === 'event') await removeEvent(item.eventId)
+        if (kind === 'note') {
+          if (!journalActions) throw new Error('Journal is not available.')
+          await journalActions.trashNote(item.noteId)
+        } else if (kind === 'event') await removeEvent(item.eventId)
         else await removeTask(item.taskId)
-        removed.push({ kind, id: kind === 'event' ? item.eventId : item.taskId })
+        removed.push({ kind, id: kind === 'note' ? item.noteId : kind === 'event' ? item.eventId : item.taskId })
+        continue
+      }
+
+      if (kind === 'note' && item.action === 'update') {
+        // Append only: read the body as it stands right now, add the new
+        // blocks at the end, and snapshot the whole previous body so Undo
+        // restores it byte for byte. Existing writing is never in the patch.
+        if (!journalActions) throw new Error('Journal is not available.')
+        const note = journalNotes.find((n) => n.id === item.noteId)
+        if (!note) throw new Error('That note is no longer in your journal.')
+        const { body, doc } = await readNoteForAppend(item.noteId)
+        const appended = appendBlocksToDoc(doc, item.blocks)
+        if (appended === doc) throw new Error('That note could not be read on this device.')
+        const json = JSON.stringify(appended)
+        const summary = summarizeDoc(appended)
+        await journalActions.saveNote(item.noteId, {
+          json,
+          title: note?.title ?? '',
+          excerpt: summary.excerpt,
+          hasDrawing: summary.hasDrawing,
+          bytes: bodyBytes(json),
+        })
+        const beforeSummary = summarizeDoc(doc)
+        updated.push({
+          kind,
+          id: item.noteId,
+          previousBody: {
+            json: body.json,
+            title: note?.title ?? '',
+            excerpt: note?.excerpt ?? beforeSummary.excerpt,
+            hasDrawing: beforeSummary.hasDrawing,
+            bytes: bodyBytes(body.json),
+          },
+        })
         continue
       }
 
@@ -562,6 +682,20 @@ export function AiChatModal({ onClose, expandFrom = null }) {
           const reverse = Object.fromEntries(Object.keys(item.patch).map((key) => [key, before[key] ?? null]))
           updated.push({ kind, id, reverse })
         }
+        continue
+      }
+
+      if (kind === 'note') {
+        if (!journalActions) throw new Error('Journal is not available.')
+        const document = docFromBlocks(item.blocks)
+        const createdRef = journalActions.createNote({
+          title: item.title,
+          dayKey: item.dayKey ?? null,
+          doc: document,
+          excerpt: summarizeDoc(document).excerpt,
+        })
+        await createdRef.committed
+        created.push({ kind, id: createdRef.id })
         continue
       }
 
@@ -639,13 +773,18 @@ export function AiChatModal({ onClose, expandFrom = null }) {
         undo: async () => {
           try {
             for (const { kind, id } of created) {
-              if (kind === 'event') await removeEvent(id)
+              if (kind === 'note') await journalActions.trashNote(id)
+              else if (kind === 'event') await removeEvent(id)
               else await removeTask(id)
             }
-            for (const { kind, id } of removed) await restoreItem(kind, id)
-            for (const { kind, id, reverse } of updated) {
-              if (kind === 'event') await updateEvent(id, reverse)
-              else await updateTask(id, reverse)
+            for (const { kind, id } of removed) {
+              if (kind === 'note') await journalActions.restoreNote(id)
+              else await restoreItem(kind, id)
+            }
+            for (const entry of updated) {
+              if (entry.kind === 'note') await journalActions.saveNote(entry.id, entry.previousBody)
+              else if (entry.kind === 'event') await updateEvent(entry.id, entry.reverse)
+              else await updateTask(entry.id, entry.reverse)
             }
             onUndone?.()
             return true
@@ -699,6 +838,8 @@ export function AiChatModal({ onClose, expandFrom = null }) {
         existingTasks: buildExistingTasks(),
         eventHistory: buildEventHistory(),
         existingEvents: buildExistingEvents(),
+        existingNotes: buildExistingNotes(),
+        noteOutlines: await buildNoteOutlines(),
       })
 
       // Nothing came back (offline, a timeout, Gemini busy). Said as a person
@@ -774,16 +915,19 @@ export function AiChatModal({ onClose, expandFrom = null }) {
       if (removals.length > 0) {
         const names = removals.map((item) => {
           const found =
-            item.kind === 'event'
-              ? events.find((e) => e.id === item.eventId)
-              : tasks.find((t) => t.id === item.taskId)
-          return `“${found?.title ?? (item.kind === 'event' ? 'an event' : 'a task')}”`
+            item.kind === 'note'
+              ? journalNotes.find((n) => n.id === item.noteId)
+              : item.kind === 'event'
+                ? events.find((e) => e.id === item.eventId)
+                : tasks.find((t) => t.id === item.taskId)
+          const fallback = item.kind === 'note' ? 'a note' : item.kind === 'event' ? 'an event' : 'a task'
+          return `“${found?.title ?? fallback}”`
         })
-        const taskRemovals = removals.filter((item) => item.kind !== 'event').length
-        const eventRemovals = removals.length - taskRemovals
+        const countOf = (kind) => removals.filter((item) => (item.kind ?? 'task') === kind).length
         const what = [
-          taskRemovals > 0 ? plural(taskRemovals, 'task') : null,
-          eventRemovals > 0 ? plural(eventRemovals, 'event') : null,
+          countOf('task') > 0 ? plural(countOf('task'), 'task') : null,
+          countOf('event') > 0 ? plural(countOf('event'), 'event') : null,
+          countOf('note') > 0 ? plural(countOf('note'), 'note') : null,
         ]
           .filter(Boolean)
           .join(' and ')
@@ -874,8 +1018,8 @@ export function AiChatModal({ onClose, expandFrom = null }) {
               <h3 className="ai-chat__greeting">{greetingFor(now.min, firstName)}</h3>
               {emailVerified ? (
                 <p className="ai-chat__sub">
-                  Ask me to add, move or clear tasks and events, to explain how anything in Cadence works — or for
-                  ideas when you're stuck. I'll check before deleting anything.
+                  Ask me to add, move or clear tasks and events, to write in your journal, to explain how anything in
+                  Cadence works — or for ideas when you're stuck. I'll check before deleting anything.
                 </p>
               ) : (
                 /* In place of the sentence above, and in a warning's clothes

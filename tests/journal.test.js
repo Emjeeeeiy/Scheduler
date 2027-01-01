@@ -9,8 +9,10 @@ import {
   PAPER_SPACING,
   SCHEMA_VERSION,
   TITLE_MAX,
+  appendBlocksToDoc,
   bodyBytes,
   bodyLimitState,
+  docFromBlocks,
   defaultPaper,
   emptyDoc,
   findNoteForDay,
@@ -699,5 +701,58 @@ describe('stripRemoteImages â€” a note never loads a picture from someone elseâ€
     const result = noteFromBackup(raw, 1)
     assert.ok(!result.error)
     assert.ok(!result.json.includes('tracker.example'))
+  })
+})
+
+describe('docFromBlocks / appendBlocksToDoc (AI-written blocks)', () => {
+  const blocks = [
+    { type: 'heading', text: 'Week plan' },
+    { type: 'paragraph', text: 'One thing a day.' },
+    { type: 'todo', text: 'Monday walk' },
+    { type: 'todo', text: 'Tuesday strength' },
+    { type: 'bullet', text: 'Rest day Sunday' },
+  ]
+
+  it('builds a document, grouping consecutive items into one list each', () => {
+    assert.deepEqual(docFromBlocks(blocks), {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [text('Week plan')] },
+        para(text('One thing a day.')),
+        {
+          type: 'taskList',
+          content: [
+            { type: 'taskItem', attrs: { checked: false }, content: [para(text('Monday walk'))] },
+            { type: 'taskItem', attrs: { checked: false }, content: [para(text('Tuesday strength'))] },
+          ],
+        },
+        { type: 'bulletList', content: [{ type: 'listItem', content: [para(text('Rest day Sunday'))] }] },
+      ],
+    })
+  })
+
+  it('skips empty and unknown blocks, and falls back to an empty doc', () => {
+    assert.deepEqual(docFromBlocks([{ type: 'todo', text: '  ' }, { type: 'table', text: 'x' }, null]), emptyDoc())
+    assert.deepEqual(docFromBlocks(null), emptyDoc())
+  })
+
+  it('appends after existing content without touching it', () => {
+    const existing = doc(para(text('Dear diary')))
+    const appended = appendBlocksToDoc(existing, [{ type: 'todo', text: 'Buy milk' }])
+    assert.equal(appended.content.length, 2)
+    assert.deepEqual(appended.content[0], para(text('Dear diary')))
+    assert.equal(appended.content[1].type, 'taskList')
+    assert.equal(existing.content.length, 1, 'the original document object is not mutated')
+  })
+
+  it('replaces a still-empty starting paragraph instead of appending after a blank line', () => {
+    const appended = appendBlocksToDoc(emptyDoc(), [{ type: 'paragraph', text: 'First words' }])
+    assert.deepEqual(appended.content, [para(text('First words'))])
+  })
+
+  it('returns the document unchanged when there is nothing to append', () => {
+    const existing = doc(para(text('Keep me')))
+    assert.equal(appendBlocksToDoc(existing, []), existing)
+    assert.equal(appendBlocksToDoc(existing, [{ type: 'paragraph', text: ' ' }]), existing)
   })
 })

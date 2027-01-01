@@ -131,17 +131,21 @@ export function useJournalActions() {
     }
 
     return {
-      /** Writes the metadata and an empty body together and returns the new id
+      /** Writes the metadata and a body together and returns the new id
           straight away — the id is generated locally, so the editor can open
-          before the network is involved at all. */
-      createNote({ title = '', dayKey = null, paper } = {}) {
+          before the network is involved at all. `doc`/`excerpt` are an
+          optional ready-built body (Ask AI's created notes): absent, the
+          note starts empty with an empty excerpt, as it always has; present,
+          both land in the same batch, so the list never shows a half-made
+          note. */
+      createNote({ title = '', dayKey = null, paper, doc: document, excerpt = '' } = {}) {
         const ref = doc(journalCol(db, uid))
         const stamp = now()
-        const json = JSON.stringify(emptyDoc())
+        const json = JSON.stringify(document ?? emptyDoc())
         const batch = writeBatch(db)
         batch.set(ref, {
           title,
-          excerpt: '',
+          excerpt,
           dayKey,
           pinned: false,
           hasDrawing: false,

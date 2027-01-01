@@ -3,12 +3,14 @@
    in api/ (suggest-tag, parse-task, enrich-task, plan-day, ai-schedule,
    note-tasks).
 
-   The Journal is the one place the text someone WROTE can leave the device, and
-   only on a button press: "Plan it" sends the note's lines (or the selected
-   ones) — never its images or drawings — to note-tasks. Nothing else in the
-   Journal sends anything, and the writing is never read in the background. */
+   The Journal is where the text someone WROTE can leave the device, in two
+   places, both said where they happen: "Plan it" sends the note's lines (or
+   the selected ones) — never its images or drawings — only when pressed, to
+   note-tasks; and Ask AI sends journal titles, short excerpts and plain-text
+   outlines of the most recent notes with each chat turn, so it can answer
+   from and append to them — likewise never images or drawings. */
 export const AI_DISCLOSURE =
-  'AI features send task and event titles (and, in Ask AI, your messages, the first word of your name, and your upcoming events’ titles, times and tags — never their notes) to Google Gemini. In the Journal, pressing Plan it also sends that note’s text (or your selection) — never its images or drawings. On its free tier, Google may use what it is sent to improve its products.'
+  'AI features send task and event titles (and, in Ask AI, your messages, the first word of your name, your upcoming events’ titles, times and tags — never their notes — and your journal notes’ titles, short excerpts and plain-text outlines of recent notes, never images or drawings) to Google Gemini. In the Journal, pressing Plan it also sends that note’s text (or your selection) — never its images or drawings. On its free tier, Google may use what it is sent to improve its products.'
 
 /** The shorter line for the Plan it button's tooltip and panel: just the Journal's
     part, where the person is deciding whether to press it. */

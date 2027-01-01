@@ -493,6 +493,63 @@ export function dayCopyContent({ tasks = [], events = [] } = {}) {
   return blocks
 }
 
+/* ------------------------------------------------------- AI-written blocks -- */
+
+/* The blocks Ask AI writes into a note, as plain data — the wire shape
+   between the model (sanitized server-side in api/ai-schedule.js) and the
+   editor's document tree. A block is `{ type, text }` where type is
+   'heading' | 'paragraph' | 'bullet' | 'todo'; anything else, or an empty
+   text, is skipped here as well as upstream, so a malformed block can never
+   become an invalid node. Consecutive bullets/todos group into one list,
+   the shape the editor itself writes. */
+function blocksToNodes(blocks) {
+  const nodes = []
+  const paragraphOf = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+  for (const block of Array.isArray(blocks) ? blocks : []) {
+    const text = typeof block?.text === 'string' ? block.text.trim() : ''
+    if (!text) continue
+    if (block.type === 'heading') {
+      nodes.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text }] })
+    } else if (block.type === 'bullet' || block.type === 'todo') {
+      const listType = block.type === 'todo' ? 'taskList' : 'bulletList'
+      const itemType = block.type === 'todo' ? 'taskItem' : 'listItem'
+      const item = { type: itemType, content: [paragraphOf(text)] }
+      if (block.type === 'todo') item.attrs = { checked: false }
+      const last = nodes[nodes.length - 1]
+      if (last?.type === listType) last.content.push(item)
+      else nodes.push({ type: listType, content: [item] })
+    } else if (block.type === 'paragraph') {
+      nodes.push(paragraphOf(text))
+    }
+    // Any other type is skipped: an unknown block must never become a
+    // paragraph by fallthrough.
+  }
+  return nodes
+}
+
+/** A whole new note's document from AI blocks — an empty doc when nothing
+    usable came back, never a malformed one. */
+export function docFromBlocks(blocks) {
+  const content = blocksToNodes(blocks)
+  return content.length ? { type: 'doc', content } : emptyDoc()
+}
+
+/** An existing document with AI blocks appended — the only edit Ask AI makes
+    to a note it did not write (v1). A document still holding just its empty
+    starting paragraph has that replaced rather than appended after, so a
+    note created moments ago doesn't open on a blank first line. Returns the
+    original document untouched when there is nothing to append. */
+export function appendBlocksToDoc(doc, blocks) {
+  const nodes = blocksToNodes(blocks)
+  if (!nodes.length) return doc
+  const existing = Array.isArray(doc?.content) ? doc.content : []
+  const isEmptyStart =
+    existing.length === 1 &&
+    existing[0]?.type === 'paragraph' &&
+    !(Array.isArray(existing[0].content) && existing[0].content.length)
+  return { type: 'doc', content: [...(isEmptyStart ? [] : existing), ...nodes] }
+}
+
 const encoder = typeof TextEncoder === 'undefined' ? null : new TextEncoder()
 
 /** UTF-8 size — what Firestore actually counts, not the string's length. */

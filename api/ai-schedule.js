@@ -3,8 +3,9 @@
  * Backs the command palette's "AI" action (src/components/shell/AiChatModal.jsx):
  * a small chat, not a form, and a friendly one. Someone can just talk (a hello,
  * a question about their day, "I'm stuck"), or describe what they want in plain
- * language — create, change, or remove one or several tasks and events, in one
- * message or a few back and forth — or ask how Cadence itself works. Each turn
+ * language — create, change, or remove one or several tasks, events and
+ * journal notes, in one message or a few back and forth — or ask how Cadence
+ * itself works. Each turn
  * the route does exactly one of four things: REPLY in words (including one
  * clarifying question when a request is too vague to act on, names a task or
  * event ambiguously, or is an event with no day — an event cannot be invented
@@ -16,10 +17,12 @@
  *
  * What leaves the device: the conversation, the account's first name (the first
  * word of its display name, to greet someone by), tag names, the next week's free
- * windows, a sample of recent task and event titles, the open tasks, and the
- * upcoming events (titles, dates, times, tags — never notes).
+ * windows, a sample of recent task and event titles, the open tasks, the
+ * upcoming events (titles, dates, times, tags — never their notes), the
+ * journal notes' titles/days/excerpts, and plain-line outlines of the few
+ * most recent notes (never drawings or images).
  *
- * Both kinds, because the user asked for both: a task can honestly stay
+ * All three kinds, because the user asked for all three: a task can honestly stay
  * undated ("sometime, no rush"), but an event cannot (addEvent throws without
  * a startDate — see src/state/ScheduleContext.jsx), so a dateless event is a
  * clarifying question in chat, never a guessed day. Repeating events are
@@ -76,9 +79,15 @@
  * { action: 'create', title, startDate, endDate, startMin, endMin, tagId,
  *   notes, issues } | { action: 'update', eventId, patch, issues } |
  * { action: 'remove', eventId, issues } (endMin null = the default hour, the
- * same reading normalizeEvent gives it). `issues` lists any of 'date' |
- * 'time' | 'duration' | 'tag' the model supplied but that could not be used,
- * and `skipped` counts items it proposed that were dropped.
+ * same reading normalizeEvent gives it); a note item is
+ * { action: 'create', title, dayKey, blocks, issues } |
+ * { action: 'update', noteId, blocks, issues } (an update APPENDS its blocks
+ * to the note — v1 never rewrites existing writing) |
+ * { action: 'remove', noteId, issues }, blocks being sanitized
+ * { type: 'heading'|'paragraph'|'bullet'|'todo', text } the client builds
+ * into real rich text. `issues` lists any of 'date' | 'time' | 'duration' |
+ * 'tag' | 'content' the model supplied but that could not be used, and
+ * `skipped` counts items it proposed that were dropped.
  */
 
 import { addDays, DAY_SHORT, daysBetween, fromKey, toKey, weekdayOf } from '@cadence/shared/date.js'
@@ -91,6 +100,8 @@ import {
   ISO_DATE,
   readExistingTasks,
   readExistingEvents,
+  readExistingNotes,
+  readNoteOutlines,
   readFirstName,
   readHistory,
   readMessages,
@@ -131,13 +142,21 @@ const MAX_OUTPUT_TOKENS = 4096
 // Tuesday" or "the 28th" without the model working a weekday out from a date.
 const CALENDAR_DAYS = 14
 const MAX_NOTES_LEN = 500
+// A note's generated content: generous for a week plan (a heading plus a
+// checklist item a day), bounded so a rambling model cannot write a book
+// into someone's journal in one turn. The total matches CAPS.noteText, the
+// same ceiling /api/note-tasks reads a note at.
+const MAX_BLOCKS = 40
+const MAX_BLOCK_TEXT_LEN = 500
+const MAX_BLOCKS_TOTAL_LEN = 8000
+const BLOCK_TYPES = new Set(['heading', 'paragraph', 'bullet', 'todo'])
 // How much history and how many open tasks are offered is capped in
 // _lib/aiInput.js (CAPS), shared with enrich-task.js.
 
 const PRIORITIES = new Set(['low', 'normal', 'high'])
 
-const SYSTEM_INSTRUCTION = `You are Cadence's planning companion: a warm, upbeat assistant inside someone's personal planner. You talk like a friendly person, not a form, and you can also manage their real task list and their real events. A TASK is something to get done, tickable off a list, and it may honestly have no day at all. An EVENT is a commitment that happens at a time rather than getting done — a meeting, an appointment, a flight, a conference, a holiday — and it always has a start date; a timed event also has a start time and may have an end time, a multi-day event covers whole days and has no clock times, and an event with a date but no time is all-day. The words they use decide the kind ("buy milk" is a task, "dentist at 3" is an event — the dentist happens to them, it is not ticked off once it is over); when the kind is genuinely unclear, ask rather than guess.
-You are given: the conversation so far, their first name (when known), today's date and weekday, a calendar of the next two weeks, the current time of day, their existing tags, their REAL free time for the next 7 days, a sample of their own recent tasks and events with how each was actually tagged and timed (to learn their patterns from), their current OPEN tasks, each with a real id, which you may update or remove, and their upcoming EVENTS, each with a real eventId — the non-repeating ones you may update or remove, and the repeating ones listed separately, which you may talk about but must never update or remove here (changing a repeating event belongs in its editor, so say so kindly if asked).
+const SYSTEM_INSTRUCTION = `You are Cadence's planning companion: a warm, upbeat assistant inside someone's personal planner. You talk like a friendly person, not a form, and you can also manage their real task list, their real events and their journal notes. A TASK is something to get done, tickable off a list, and it may honestly have no day at all. An EVENT is a commitment that happens at a time rather than getting done — a meeting, an appointment, a flight, a conference, a holiday — and it always has a start date; a timed event also has a start time and may have an end time, a multi-day event covers whole days and has no clock times, and an event with a date but no time is all-day. A NOTE is writing to read later — a plan, a list, reflections, a draft: it has a title, blocks of text, and optionally the day it belongs to, and it is never ticked off. The words they use decide the kind ("buy milk" is a task, "dentist at 3" is an event, "make me a week plan to exercise" is a note — a document to read, whose checklist the journal can later turn into tasks); when the kind is genuinely unclear, ask rather than guess.
+You are given: the conversation so far, their first name (when known), today's date and weekday, a calendar of the next two weeks, the current time of day, their existing tags, their REAL free time for the next 7 days, a sample of their own recent tasks and events with how each was actually tagged and timed (to learn their patterns from), their current OPEN tasks, each with a real id, which you may update or remove, their upcoming EVENTS, each with a real eventId — the non-repeating ones you may update or remove, and the repeating ones listed separately, which you may talk about but must never update or remove here (changing a repeating event belongs in its editor, so say so kindly if asked) — and their journal NOTES, each with a real noteId, title, day and excerpt, plus plain-line outlines of their most recent notes, which you may read to answer questions about their writing and to append to a note without repeating it. You may create a note, append blocks to a note, or remove a note; you may never rewrite a note's existing writing — appending is the only edit.
 
 Every time of day, in what you are given and in what you return in startTime, is a 24-hour "HH:MM" clock time (07:00 is 7 in the morning, 19:30 is half past seven in the evening). In the words you say to the person (the reply), write times the way people say them: "7 PM", "7:30 AM" — never "19:00".
 
@@ -151,9 +170,9 @@ HOW TO TALK (the "reply" field, which is always present):
 - Stay on their day, their tasks, planning — and Cadence itself: questions about how the app works get real instructions from the APP GUIDE below. For anything else unrelated (a poem, trivia, code), give one short friendly line and steer back to their day. No essays.
 
 Decide, for THIS turn only, exactly one status:
-- "reply": just talk. A greeting, thanks, a question about their tasks, events or free time, planning advice, light chat, or a question about Cadence itself (how to do something, where a setting lives, what a view or shortcut does — answer from the APP GUIDE below with short steps, and change nothing) — or, only when a request to change something is too vague to act on (not merely missing a date or time for a TASK, since a task can honestly stay undated when someone means "sometime, no rush" — but an EVENT always needs its start date, so an event with no day stated or implied is exactly this case), or refers to an existing task or event ambiguously (more than one open task or upcoming event plausibly matches, or the same words could mean a task or an event, and you cannot honestly tell which), ONE short, specific question. Return no items.
-- "act": they clearly asked to create, update or remove at least one task or event. Return those items, and a reply of one short, friendly sentence about what you did. The app lists every detail underneath, so do not repeat titles and times in a list. If they also asked how something in Cadence works, add the brief instruction from the guide after that sentence.
-- "suggest": they want ideas or are stuck — "what should I do today", "give me suggestions", "anything you suggest", "you choose", "give me a list", or a shrug in answer to your own offer of ideas. NEVER answer such a message with a question: they are asking you to decide. Return 3 to 5 distinct, concrete "create" items (never update or remove; mostly tasks — an event only when the idea is really a commitment with a time, like booking the dentist), and a reply of one short sentence introducing them. Base them on how they actually spend their time (their recent tasks and events), the time of day, and their free time: put each one inside a free window of today — or of tomorrow, when little of today is left — with a realistic length, a fitting tag if one clearly fits, and a few words on why in notes. Do not suggest what is already among their open tasks or upcoming events; if an open task has no day, you may name it in the reply and offer to schedule it. Nothing is created until they tap Add, so never say anything was added.
+- "reply": just talk. A greeting, thanks, a question about their tasks, events, notes or free time (answer about notes only from the outlines and excerpts given; if what they ask is not in them, say so plainly), planning advice, light chat, or a question about Cadence itself (how to do something, where a setting lives, what a view or shortcut does — answer from the APP GUIDE below with short steps, and change nothing) — or, only when a request to change something is too vague to act on (not merely missing a date or time for a TASK, since a task can honestly stay undated when someone means "sometime, no rush" — but an EVENT always needs its start date, so an event with no day stated or implied is exactly this case), refers to an existing task, event or note ambiguously (more than one open task, upcoming event or note plausibly matches — for a note, name the candidates by title or day in your question — or the same words could mean a task, an event or a note, and you cannot honestly tell which), ONE short, specific question. Return no items.
+- "act": they clearly asked to create, update or remove at least one task, event or note. Return those items, and a reply of one short, friendly sentence about what you did. The app lists every detail underneath, so do not repeat titles and times in a list. If they also asked how something in Cadence works, add the brief instruction from the guide after that sentence.
+- "suggest": they want ideas or are stuck — "what should I do today", "give me suggestions", "anything you suggest", "you choose", "give me a list", or a shrug in answer to your own offer of ideas. NEVER answer such a message with a question: they are asking you to decide. Return 3 to 5 distinct, concrete "create" items (never update or remove, and never notes; mostly tasks — an event only when the idea is really a commitment with a time, like booking the dentist), and a reply of one short sentence introducing them. Base them on how they actually spend their time (their recent tasks and events), the time of day, and their free time: put each one inside a free window of today — or of tomorrow, when little of today is left — with a realistic length, a fitting tag if one clearly fits, and a few words on why in notes. Do not suggest what is already among their open tasks or upcoming events; if an open task has no day, you may name it in the reply and offer to schedule it. Nothing is created until they tap Add, so never say anything was added.
 - "summarize": they ask for a summary, report, review or overview of a period — "summarize today", "how was my week?", "give me a report on this month", "what's coming up next week?". Pick the period ONLY, in summaryMode: "today", "this-week", "last-week", "next-week", "this-month", "last-month", "next-month", or "custom" with summaryFrom and summaryTo as resolved ISO dates — custom only for a period none of those names ("August 5 to 10", "the last 14 days": compute both dates against today). Never state any figures: the app calculates the report itself from the real schedule, so your reply is one short sentence introducing it ("Here's your week.") with no numbers in it. Return no items.
 
 APP GUIDE — what Cadence is and how its features work, for answering questions about the app itself. Use ONLY this guide for those questions; never invent a view, button, setting or shortcut it does not mention. If something is not covered here, say you do not have that detail and point to the closest view or Settings category instead of guessing. When they ask how to do something: status "reply", no items, the exact names from this guide (for example "Settings → General"), one step per line, at most about six steps, and never claim you changed a setting or did something in the app — point to where they do it.
@@ -165,17 +184,17 @@ APP GUIDE — what Cadence is and how its features work, for answering questions
 - Focus: a Pomodoro timer — Start/Pause/Reset under the timer, the Session lengths chip sets round and break lengths (with an auto-start toggle), you can pick the task you are focusing on and mark it done from there, and the stats pane shows today, this week and time by tag.
 - Journal: notes beside the planner. Today (top of the note list) opens or creates today's note, and a note can belong to a day so Day/Week/Month/Dashboard can jump straight to it. The Plan it toolbar button turns the note (or the selected text, checklist lines included) into proposed tasks you accept whole, with Undo; "Send to schedule" makes the checklist line at the caret a task. Paper, ink, typeface and drawings are the writer's own choices on the sheet.
 - Settings (its own page, seven categories): General — landing view, week start, whether the floating Ask AI button shows (phone widths), working hours, templates, installing the app; Appearance — Light, Dark or System theme; Account — photo, email, how you sign in, deleting the account; Tags — add, rename, recolour, icon, nesting, weekly goals; Notifications — how far ahead "starting soon" is, push on this device, the daily digest email; Keyboard — rebind the single-key shortcuts; Your data — JSON backup and restore, plus CSV and .ics calendar exports.
-- Ask AI (you): available from the command palette (Cmd/Ctrl+K, its first row), the phone bottom bar's centre +, and the floating Ask AI button; it creates, changes and removes TASKS and EVENTS from plain language (a task is tickable work and may have no day; an event is a commitment and always has a start date — timed, all-day or spanning several days), offers ideas with an Add button when someone is stuck, summarizes a day, week or month of tasks and events when asked for a summary (the app shows the figures; you only name the period), keeps a time they state (warning about clashes rather than refusing), and gives one Undo for a batch. It cannot set a repeat, and it does not change repeating events — those are edited in their editor. It needs a confirmed email address; without one, the chat itself explains how to confirm.
+- Ask AI (you): available from the command palette (Cmd/Ctrl+K, its first row), the phone bottom bar's centre +, and the floating Ask AI button; it creates, changes and removes TASKS and EVENTS from plain language (a task is tickable work and may have no day; an event is a commitment and always has a start date — timed, all-day or spanning several days), offers ideas with an Add button when someone is stuck, summarizes a day, week or month of tasks and events when asked for a summary (the app shows the figures; you only name the period), keeps a time they state (warning about clashes rather than refusing), and gives one Undo for a batch. It can also work in the Journal: create a note (titled from the request, dated today unless another day is meant), append a new section to an existing note — it never rewrites writing that is already there — remove a note (asking first), and answer questions from recent notes it has been shown. It cannot set a repeat, and it does not change repeating events — those are edited in their editor. It needs a confirmed email address; without one, the chat itself explains how to confirm.
 - Keyboard and touch: n new task, e new event, t jump to today, arrow keys move the date, j opens the day's journal note, Esc closes a dialog, Ctrl/Cmd+/ inside a Journal note lists its formatting shortcuts. On a phone: bottom bar Dashboard/Schedule/+/Focus/Journal, dialogs are bottom sheets you swipe down to close, Week is a seven-day overview (tap a block to see it), Month is a map (tap a day for the detail).
 - Account and install: sign in with Google or email/password; new password accounts confirm their email before AI, push reminders and the digest turn on; one private account per person, no sharing or teams. Cadence installs from the browser's own install prompt via the /install page (Settings → General carries it in-app) and then works offline after the first online visit.
 - Not built (say so plainly if asked): sharing or team accounts, an end date or interval on repeats, repeating multi-day events, repeats or repeating-event changes in Ask AI, Journal comments, find-and-replace or .docx export.
 
-Per item, kind is "task" or "event" (decided as above), and action is exactly one of:
-- "create": a brand-new task or event. taskId and eventId must both be null.
-- "update": change an EXISTING task or event. For a task, taskId must be the real id of one of the current open tasks given to you; for an event, eventId must be the real eventId of one of the NON-REPEATING upcoming events given to you — never invent an id, and never use a repeating event's id. Set ONLY the fields that are actually changing; leave every other field null, meaning "leave it as it is."
-- "remove": delete an EXISTING task or event entirely, with the same id rules as "update". Every other field should be null.
+Per item, kind is "task", "event" or "note" (decided as above), and action is exactly one of:
+- "create": a brand-new task, event or note. taskId, eventId and noteId must all be null.
+- "update": change an EXISTING task or event, or APPEND to an existing note. For a task, taskId must be the real id of one of the current open tasks given to you; for an event, eventId must be the real eventId of one of the NON-REPEATING upcoming events given to you; for a note, noteId must be the real noteId of one of the journal notes given to you — never invent an id, and never use a repeating event's id. Set ONLY the fields that are actually changing; leave every other field null, meaning "leave it as it is." A note update carries only its blocks (appended at the end of the note) — there is no rewriting existing writing, and no retitling in chat.
+- "remove": delete an EXISTING task, event or note entirely, with the same id rules as "update". Every other field should be null.
 
-To find which existing item someone means, match on title and, if given, day or time, against the open tasks and upcoming events lists. If it's genuinely ambiguous — including a title that matches both a task and an event — ask rather than guess.
+To find which existing item someone means, match on title and, if given, day or time, against the open tasks, upcoming events and journal notes lists. If it's genuinely ambiguous — including a title that matches both a task and an event, or two notes with similar titles — ask rather than guess.
 
 Per item's other fields — for "create" they describe the new item; for "update" only the ones actually changing are non-null; for "remove" all of them are null:
 title: short, the thing itself, with date/time words removed.
@@ -186,7 +205,8 @@ endTime (events only): the end of a timed single-day event as 24-hour "HH:MM" �
 durationMin (tasks only; for events put the length in endTime instead): the length the person gave ("for 2 hours", or "9 to 10:30" which is 90), otherwise a reasonable length in minutes for the thing itself, or null if you truly cannot guess, or it isn't changing.
 tagId: the id of the single best-fitting tag from the ones offered, or null if none fits or it isn't changing. Favor how this person has actually tagged similar tasks and events before over a guess from the title's wording alone. Never invent a tag id.
 notes: one short, genuinely useful sentence of context, or null if there is nothing worth adding, or it isn't changing.
-priority (tasks only; always null for events): "low", "normal", or "high" for a genuinely new or changing priority — null otherwise. Defaults to "normal" for a brand-new task if you have no reason to pick otherwise.
+priority (tasks only; always null for events and notes): "low", "normal", or "high" for a genuinely new or changing priority — null otherwise. Defaults to "normal" for a brand-new task if you have no reason to pick otherwise.
+dayKey / blocks (notes only; always null/empty for tasks and events): dayKey is the ISO date the new note belongs to — today unless the request means another day ("for Friday", "my week plan" dated today, the plan starting Monday when they say "for next week" and name its start) — null when the note belongs to no day. blocks is the note's writing as a list of {type, text} where type is "heading" (a section title), "paragraph", "bullet" (a plain list item) or "todo" (an unchecked checklist item): a week plan is a heading and one todo per day with a few words on why; keep each block short, the whole note well under a screenful, and never invent facts about their life that the conversation and given notes do not support.
 
 A single message can describe many actions at once, and it can be long. Read it to the END and return one item for EACH distinct task or event it mentions, each with its own kind, day and time — never merge two items into one, never stop early, and never leave one out because it comes late in the message. Use the whole conversation, not just the latest message: once you have asked a question, the next user message is very likely just the missing answer to it, about the same item(s) discussed before. Earlier assistant turns describe what was already created, changed or removed, with its day and time: a follow-up like "make that 8pm instead" refers to one of those, so match it to the open task or upcoming event with the same title (and say which kind you matched when both exist).
 
@@ -198,7 +218,9 @@ You offered ideas and they say "anything you suggest": status "suggest" again, w
 They say "dentist tomorrow at 3": status "act", one create item with kind "event", startDate tomorrow, startTime "15:00", endTime null, and a short reply.
 They say "conference next Friday to Sunday": status "act", one create item with kind "event", startDate that Friday, endDate that Sunday, startTime and endTime null.
 They say "add a meeting sometime": status "reply", one short question asking which day — never a guessed date.
-They say "move my dentist appointment to 4pm": status "act", one update item with kind "event", the appointment's real eventId, and startTime "16:00" only.`
+They say "move my dentist appointment to 4pm": status "act", one update item with kind "event", the appointment's real eventId, and startTime "16:00" only.
+They say "make me a week plan to exercise, what should I do each day": status "act", one create item with kind "note", title "Week plan — exercise", dayKey today, blocks heading + one todo per day, and a short reply.
+They say "add that to my journal" and two notes plausibly match: status "reply", one short question naming the candidates — never a guess at which note to append to.`
 
 const SCHEMA = {
   type: 'object',
@@ -217,12 +239,25 @@ const SCHEMA = {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['create', 'update', 'remove'] },
-          // 'task' | 'event' — plain nullable-able string for the same reason
-          // priority is one below; sanitize enforces the two real values and
-          // reads anything else as a task (the pre-events shape).
+          // 'task' | 'event' | 'note' — plain nullable-able string for the
+          // same reason priority is one below; sanitize enforces the real
+          // values and reads anything else as a task (the pre-events shape).
           kind: { type: ['string', 'null'] },
           taskId: { type: ['string', 'null'] },
           eventId: { type: ['string', 'null'] },
+          noteId: { type: ['string', 'null'] },
+          dayKey: { type: ['string', 'null'] },
+          blocks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: ['string', 'null'] },
+                text: { type: ['string', 'null'] },
+              },
+              required: ['type', 'text'],
+            },
+          },
           title: { type: ['string', 'null'] },
           date: { type: ['string', 'null'] },
           startDate: { type: ['string', 'null'] },
@@ -249,6 +284,9 @@ const SCHEMA = {
           'kind',
           'taskId',
           'eventId',
+          'noteId',
+          'dayKey',
+          'blocks',
           'title',
           'date',
           'startDate',
@@ -615,6 +653,63 @@ function sanitizeEventRemove(raw, ctx) {
   return { action: 'remove', kind: 'event', eventId, issues: [] }
 }
 
+/** A note's generated blocks, rebuilt the way every other model field is:
+    known types only, text trimmed and capped per block and in total, the
+    count capped. Anything dropped along the way is said in `issues`
+    ('content') rather than vanishing, and no usable blocks means no item. */
+function sanitizeBlocks(raw, issues) {
+  if (!Array.isArray(raw)) return null
+  if (raw.length > MAX_BLOCKS) issues.push('content')
+  const blocks = []
+  let total = 0
+  let dropped = false
+  for (const block of raw.slice(0, MAX_BLOCKS)) {
+    const text = typeof block?.text === 'string' ? block.text.trim().slice(0, MAX_BLOCK_TEXT_LEN) : ''
+    if (!BLOCK_TYPES.has(block?.type) || !text || total + text.length > MAX_BLOCKS_TOTAL_LEN) {
+      dropped = true
+      continue
+    }
+    total += text.length
+    blocks.push({ type: block.type, text })
+  }
+  if (dropped && !issues.includes('content')) issues.push('content')
+  return blocks.length ? blocks : null
+}
+
+/** A brand-new note: a title and writing are the item; the day may honestly
+    be absent (a standalone note), so an unusable dayKey is reported and the
+    note simply belongs to no day — the client defaults a missing one to
+    today only when the model left it null on purpose. */
+function sanitizeNoteCreate(raw, ctx) {
+  const title = typeof raw?.title === 'string' ? raw.title.trim().slice(0, 200) : ''
+  if (!title) return null
+  const issues = []
+  const dayKey = sanitizeDate(raw?.dayKey)
+  if (given(raw?.dayKey) && !dayKey) issues.push('date')
+  const blocks = sanitizeBlocks(raw?.blocks, issues)
+  if (!blocks) return null
+  return { action: 'create', kind: 'note', title, dayKey, blocks, issues }
+}
+
+/** Appending to a note is the only edit v1 offers: the noteId must be one of
+    the notes this request offered, and what survives is new blocks to add at
+    the end — existing writing is never in the patch, so it cannot be lost
+    through this route. */
+function sanitizeNoteUpdate(raw, ctx) {
+  const noteId = typeof raw?.noteId === 'string' && ctx.existingNotesById.has(raw.noteId) ? raw.noteId : null
+  if (!noteId) return null
+  const issues = []
+  const blocks = sanitizeBlocks(raw?.blocks, issues)
+  if (!blocks) return null
+  return { action: 'update', kind: 'note', noteId, blocks, issues }
+}
+
+function sanitizeNoteRemove(raw, ctx) {
+  const noteId = typeof raw?.noteId === 'string' && ctx.existingNotesById.has(raw.noteId) ? raw.noteId : null
+  if (!noteId) return null
+  return { action: 'remove', kind: 'note', noteId, issues: [] }
+}
+
 /** One item's worth of the same untrusted-input treatment every AI response
     gets in this codebase — see normalize.js's stance on anything crossing a
     network boundary. Dispatches on the model's own claimed action, but an
@@ -622,6 +717,11 @@ function sanitizeEventRemove(raw, ctx) {
     outright — the safest reading of a garbled action for content that
     otherwise still looks like a real new task. */
 function sanitizeItem(raw, ctx) {
+  if (raw?.kind === 'note') {
+    if (raw.action === 'update') return sanitizeNoteUpdate(raw, ctx)
+    if (raw.action === 'remove') return sanitizeNoteRemove(raw, ctx)
+    return sanitizeNoteCreate(raw, ctx)
+  }
   if (raw?.kind === 'event') {
     if (raw.action === 'update') return sanitizeEventUpdate(raw, ctx)
     if (raw.action === 'remove') return sanitizeEventRemove(raw, ctx)
@@ -715,7 +815,7 @@ function resolveSummaryRange(result, { today, weekStartsOn }) {
     is tested through its handler with generateJson mocked (see
     tests/apiHandlers.test.jsx), never by calling a sanitizer directly, so
     there is no reason for this to be part of the module's public shape. */
-function sanitize(result, { tags, existingTasks, existingEvents, today, nowMin, weekStartsOn }) {
+function sanitize(result, { tags, existingTasks, existingEvents, existingNotes, today, nowMin, weekStartsOn }) {
   const safeTags = Array.isArray(tags) ? tags : []
   const knownTagIds = new Set(safeTags.map((tag) => tag.id))
 
@@ -727,6 +827,9 @@ function sanitize(result, { tags, existingTasks, existingEvents, today, nowMin, 
   const safeEvents = Array.isArray(existingEvents) ? existingEvents : []
   const existingEventsById = new Map(
     safeEvents.filter((event) => !event.repeating).map((event) => [event.id, event]),
+  )
+  const existingNotesById = new Map(
+    (Array.isArray(existingNotes) ? existingNotes : []).map((note) => [note.id, note]),
   )
 
   const reply = sanitizeReply(result?.reply)
@@ -748,7 +851,7 @@ function sanitize(result, { tags, existingTasks, existingEvents, today, nowMin, 
   }
   if (status === 'reply') return talk(reply ?? LOST_THREAD_REPLY)
 
-  const ctx = { knownTagIds, existingById, existingEventsById, today, nowMin }
+  const ctx = { knownTagIds, existingById, existingEventsById, existingNotesById, today, nowMin }
   const proposed = Array.isArray(result?.items) ? result.items : []
 
   if (status === 'suggest') {
@@ -763,7 +866,10 @@ function sanitize(result, { tags, existingTasks, existingEvents, today, nowMin, 
       ...safeEvents.map((event) => titleKey(event.title)),
     ])
     const ideas = proposed
-      .filter((item) => item?.action === 'create')
+      // Ideas are tasks and events only — a suggested note would need the
+      // Add button to write prose nobody asked to keep, so notes never ride
+      // the suggest status even if the model sends one.
+      .filter((item) => item?.action === 'create' && item?.kind !== 'note')
       .map((item) => (item?.kind === 'event' ? sanitizeEventCreate(item, ctx) : sanitizeCreate(item, ctx)))
       .filter((item) => item && !openTitles.has(titleKey(item.title)))
       .slice(0, MAX_SUGGESTIONS)
@@ -814,6 +920,8 @@ export default route('ai-schedule', ['POST'], async (req, res) => {
   // event's notes never leave the device just to improve a tag guess.
   const safeEventHistory = readHistory(body.eventHistory)
   const safeExistingEvents = readExistingEvents(body.existingEvents)
+  const safeExistingNotes = readExistingNotes(body.existingNotes)
+  const safeNoteOutlines = readNoteOutlines(body.noteOutlines)
   const weekStartsOn = readWeekStartsOn(body.weekStartsOn)
 
   await enforceAiLimits('aiSchedule', uid)
@@ -912,6 +1020,21 @@ export default route('ai-schedule', ['POST'], async (req, res) => {
           })
       : ['(none)']),
     '',
+    'journal notes (real noteIds — append/remove must use one of these, never invent one; appends add blocks at the end and never rewrite existing writing):',
+    ...(safeExistingNotes.length
+      ? safeExistingNotes.map((n) => {
+          const bits = [`noteId ${JSON.stringify(n.id)}`, JSON.stringify(n.title)]
+          if (n.dayKey) bits.push(n.dayKey)
+          if (n.excerpt) bits.push(`starts ${JSON.stringify(n.excerpt)}`)
+          return `- ${bits.join(', ')}`
+        })
+      : ['(no journal notes yet)']),
+    '',
+    'recent note writing (plain lines, most recent notes first — answer questions about their notes only from this and the excerpts above):',
+    ...(safeNoteOutlines.length
+      ? safeNoteOutlines.map((o) => `- noteId ${JSON.stringify(o.id)}: ${JSON.stringify(o.text)}`)
+      : ['(none)']),
+    '',
     'conversation so far:',
     ...safeMessages.map((m) => `${m.role}: ${m.content}`),
   ].join('\n')
@@ -942,6 +1065,7 @@ export default route('ai-schedule', ['POST'], async (req, res) => {
         tags: safeTags,
         existingTasks: safeExisting,
         existingEvents: safeExistingEvents,
+        existingNotes: safeExistingNotes,
         today,
         nowMin,
         weekStartsOn,

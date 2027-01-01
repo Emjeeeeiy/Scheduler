@@ -27,6 +27,9 @@ export const CAPS = {
   taskTitle: 200,
   existingTasks: 40,
   existingEvents: 40,
+  existingNotes: 40,
+  noteOutlines: 5,
+  noteOutlineChars: 1500,
   messages: 12,
   // The first word of an account's display name, so the chat can greet someone by
   // name. Nothing longer is a first name worth sending.
@@ -166,6 +169,42 @@ export function readExistingEvents(raw) {
       tagId: isId(event.tagId) ? event.tagId : null,
       repeating: event.repeating === true || Boolean(event.recurrence),
     }))
+}
+
+/** The AI chat's journal notes — the only notes an append or removal may
+    name. Metadata only (title, day, excerpt): the entry text behind
+    `excerpt` is the writer's own, and the capped outlines below are the
+    separate, deliberate slice for reading. */
+export function readExistingNotes(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(
+      (note) =>
+        isId(note?.id) &&
+        typeof note?.title === 'string' &&
+        (note.dayKey === null ||
+          note.dayKey === undefined ||
+          (typeof note.dayKey === 'string' && ISO_DATE.test(note.dayKey))),
+    )
+    .slice(0, CAPS.existingNotes)
+    .map((note) => ({
+      id: note.id,
+      title: clip(note.title, CAPS.taskTitle),
+      dayKey: note.dayKey ?? null,
+      excerpt: typeof note.excerpt === 'string' ? clip(note.excerpt, 160) : '',
+    }))
+}
+
+/** Recent notes as plain lines (noteOutline client-side), keyed by the same
+    ids as readExistingNotes, so the model can answer from — and append to —
+    writing it has actually seen. Capped twice over: few notes, few chars
+    each, so a chat turn cannot ship the whole journal. */
+export function readNoteOutlines(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((entry) => isId(entry?.id) && typeof entry?.text === 'string' && entry.text.trim())
+    .slice(0, CAPS.noteOutlines)
+    .map((entry) => ({ id: entry.id, text: clip(entry.text, CAPS.noteOutlineChars) }))
 }
 
 /** A first name: the first word of whatever was sent, clipped, or '' when there is
