@@ -728,6 +728,32 @@
   border-radius: 3px 3px 0 0;
 }
 
+/* Today, picked out two ways. Its done fill wears the opposite diagonal to
+   the undone hatching above it — engraved in the on-accent ink over the
+   coral, so the current day's progress reads differently from every other
+   day's without a second colour. */
+.chart__fill--today {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--color-on-accent) 26%, transparent) 0 2px,
+    transparent 2px 7px
+  );
+}
+
+/* ...and on a desktop its column is a little wider, bar included. A phone's
+   columns are already narrow enough that stealing width from the neighbours
+   would crowd the labels for no readable gain, so there every day keeps the
+   same width and only the fill pattern marks today. */
+@media (min-width: 901px) {
+  .chart__band--today {
+    flex: 1.35;
+  }
+
+  .chart__band--today .chart__bar {
+    max-width: 32px;
+  }
+}
+
 /* With a pointer, the column under it stays full strength and its neighbours step
    back: the eye lands where the tooltip is. Touch has no hover to end, so it would
    leave the others dimmed after a tap, and does not get this. */

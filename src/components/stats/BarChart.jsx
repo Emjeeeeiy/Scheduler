@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { durationLabel, toHours } from '@cadence/shared/date.js'
+import { durationLabel, toHours, todayKey } from '@cadence/shared/date.js'
 import { BACK_RANK, useBackLayer } from '../../lib/useBackLayer.js'
 import { useRevealOnView } from '../../lib/useRevealOnView.js'
 import { CloseIcon } from '../icons.jsx'
@@ -45,7 +45,9 @@ function tooltipEdge(index, count) {
  * fill inside it — one measure in two states, so it stays on a single scale
  * rather than becoming a two-axis chart. Same hue, light step under dark step.
  * The undone part of the track wears diagonal hatching (dashboard.css),
- * painted under the fill so it shows only above the done level.
+ * painted under the fill so it shows only above the done level. Today's
+ * column is a little wider than the rest and its fill wears the opposite
+ * diagonal, so the current day picks itself out without a second colour.
  */
 export function BarChart({ rows, label, emptyText = 'Nothing planned in this range.' }) {
   const [hover, setHover] = useState(null)
@@ -53,6 +55,7 @@ export function BarChart({ rows, label, emptyText = 'Nothing planned in this ran
   const [revealRef, seen] = useRevealOnView()
   const tableId = useId()
 
+  const today = todayKey()
   const peak = Math.max(...rows.map((r) => r.plannedMin), 0)
   const axisMax = niceMax(peak)
   const ticks = [0, axisMax / 2, axisMax]
@@ -143,10 +146,11 @@ export function BarChart({ rows, label, emptyText = 'Nothing planned in this ran
               const donePct =
                 row.plannedMin === 0 ? 0 : (row.completedMin / row.plannedMin) * 100
               const complete = row.completedMin >= row.plannedMin && row.plannedMin > 0
+              const isToday = row.key === today
               return (
                 <div
                   key={row.key}
-                  className={`chart__band${hover === row.key ? ' chart__band--hover' : ''}`}
+                  className={`chart__band${hover === row.key ? ' chart__band--hover' : ''}${isToday ? ' chart__band--today' : ''}`}
                   style={{ '--delay': `${Math.round(index * step)}ms` }}
                   onMouseEnter={() => setHover(row.key)}
                   onMouseLeave={() => setHover(null)}
@@ -170,7 +174,7 @@ export function BarChart({ rows, label, emptyText = 'Nothing planned in this ran
                     )} done`}
                   >
                     <span
-                      className={`chart__fill${complete ? ' chart__fill--complete' : ''}`}
+                      className={`chart__fill${complete ? ' chart__fill--complete' : ''}${isToday ? ' chart__fill--today' : ''}`}
                       style={{ '--h': `${donePct}%` }}
                       aria-hidden="true"
                     />
@@ -217,9 +221,12 @@ export function BarChart({ rows, label, emptyText = 'Nothing planned in this ran
                 const donePct =
                   row.plannedMin === 0 ? 0 : (row.completedMin / row.plannedMin) * 100
                 return (
-                  <div key={row.key} className="chart__band">
+                  <div key={row.key} className={`chart__band${row.key === today ? ' chart__band--today' : ''}`}>
                     <span className="chart__bar" style={{ '--h': `${plannedPct}%` }}>
-                      <span className="chart__fill" style={{ '--h': `${donePct}%` }} />
+                      <span
+                        className={`chart__fill${row.key === today ? ' chart__fill--today' : ''}`}
+                        style={{ '--h': `${donePct}%` }}
+                      />
                     </span>
                     <span className="chart__label">{row.short ?? row.label}</span>
                   </div>

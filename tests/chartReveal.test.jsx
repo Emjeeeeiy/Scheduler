@@ -14,6 +14,7 @@
  */
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { addDays, todayKey } from '@cadence/shared/date.js'
 import { BarChart } from '../src/components/stats/BarChart.jsx'
 import { GoalBars } from '../src/components/stats/GoalBars.jsx'
 import { TagBars } from '../src/components/stats/TagBars.jsx'
@@ -230,5 +231,30 @@ describe('switching the range', () => {
     const { container, rerender } = render(<BarChart rows={empty} label="Planned" />)
     rerender(<BarChart rows={month} label="Planned" />)
     expect(container.querySelector('.chart__columns--leaving')).toBeNull()
+  })
+})
+
+describe('BarChart — today', () => {
+  it('marks only the current day’s band and fill', () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const today = todayKey()
+    const rows = [
+      row(addDays(today, -1), 120, 60),
+      row(today, 240, 120),
+      row(addDays(today, 1), 180, 0),
+    ]
+    const { container } = render(<BarChart rows={rows} label="Planned" />)
+    const todayBands = container.querySelectorAll('.chart__band--today')
+    expect(todayBands).toHaveLength(1)
+    expect(todayBands[0].querySelector('.chart__fill--today')).toBeTruthy()
+    // Its neighbours keep the plain fill.
+    expect(container.querySelectorAll('.chart__fill--today')).toHaveLength(1)
+  })
+
+  it('marks no band when the range holds no today', () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const { container } = render(<BarChart rows={ROWS} label="Planned" />)
+    expect(container.querySelector('.chart__band--today')).toBeNull()
+    expect(container.querySelector('.chart__fill--today')).toBeNull()
   })
 })
