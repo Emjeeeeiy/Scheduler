@@ -169,7 +169,17 @@ export function summarizePeriod({ from, to, tasksOn, eventsOn, tags = [], notes 
       id: n.id ?? null,
       title: n.title ?? 'Untitled note',
       dayKey: n.dayKey,
+      excerpt: typeof n.excerpt === 'string' ? n.excerpt.slice(0, 160) : '',
     })),
+  }
+
+  // Real task titles for the advice digest — the model may only name tasks
+  // it was actually given, which this caps and orders (done first, then
+  // still open) so a report can be concrete instead of inventing examples.
+  const titleList = (tasks) => [...new Set(tasks.map((t) => String(t.title ?? '').trim()).filter(Boolean))].slice(0, 8)
+  const highlights = {
+    completedTitles: titleList(allTasks.filter((t) => t.done)),
+    openTitles: titleList(allTasks.filter((t) => !t.done)),
   }
 
   let busiestDay = null
@@ -264,6 +274,7 @@ export function summarizePeriod({ from, to, tasksOn, eventsOn, tags = [], notes 
     freeMin,
     events,
     journal,
+    highlights,
     takeaway,
   }
 }
@@ -300,7 +311,15 @@ export function summaryDigest(summary) {
   }
   if (summary.overdueCount > 0) lines.push(`Still open from before this period: ${summary.overdueCount}`)
   if (summary.freeMin > 0) {
-    lines.push(`Free time inside the period (7 AM–10 PM windows): ${summaryHours(summary.freeMin)}`)
+    lines.push(
+      `Free time inside the period (7 AM–10 PM windows, total across the period): ${summaryHours(summary.freeMin)}`,
+    )
+  }
+  if (summary.highlights?.completedTitles?.length) {
+    lines.push(`Completed tasks: ${summary.highlights.completedTitles.map((t) => `“${t}”`).join(', ')}`)
+  }
+  if (summary.highlights?.openTitles?.length) {
+    lines.push(`Still open: ${summary.highlights.openTitles.map((t) => `“${t}”`).join(', ')}`)
   }
   if (summary.byTag?.length) {
     lines.push('By tag:')

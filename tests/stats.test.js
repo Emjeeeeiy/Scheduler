@@ -542,4 +542,36 @@ describe('summaryDigest', () => {
   it('is empty for no summary', () => {
     assert.equal(summaryDigest(null), '')
   })
+
+  it('names real completed and open task titles, and labels free time a total', () => {
+    const summary = summarizePeriod({
+      from: '2026-08-24',
+      to: '2026-08-25',
+      tasksOn: (key) =>
+        key === '2026-08-24'
+          ? [
+              { ...timed('a', '2026-08-24', 540, 60, true, 'work'), title: 'Ship report' },
+              { ...timed('b', '2026-08-24', 660, 60, false, 'work'), title: 'Book flights' },
+            ]
+          : [],
+      eventsOn: () => [],
+      tags: [{ id: 'work', name: 'Work', color: 'var(--color-tag-blue)' }],
+      today: '2026-08-26',
+    })
+    const digest = summaryDigest(summary)
+    assert.match(digest, /Completed tasks: “Ship report”/)
+    assert.match(digest, /Still open: “Book flights”/)
+  })
+
+  it('labels free time as a period total, not a per-day window', () => {
+    const summary = summarizePeriod({
+      from: '2026-08-27',
+      to: '2026-08-28',
+      tasksOn: () => [],
+      eventsOn: () => [],
+      tags: [],
+      today: '2026-08-26',
+    })
+    assert.match(summaryDigest(summary), /total across the period/)
+  })
 })

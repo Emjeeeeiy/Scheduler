@@ -1421,7 +1421,7 @@ describe('ai-schedule', () => {
       const { schema } = generateJson.mock.calls[0][0]
       expect(schema.properties.status.enum).toEqual(['reply', 'act', 'suggest', 'summarize', 'report'])
       expect(schema.properties.reply).toEqual({ type: 'string' })
-      expect(schema.required).toEqual(['status', 'reply', 'items', 'summaryMode', 'summaryFrom', 'summaryTo'])
+      expect(schema.required).toEqual(['status', 'reply', 'items', 'summaryMode', 'summaryFocus', 'noteScope', 'summaryFrom', 'summaryTo'])
       expect(schema.properties.question).toBeUndefined()
     })
 
@@ -1511,7 +1511,7 @@ describe('ai-schedule', () => {
       expect(body).toEqual({
         status: 'summarize',
         reply: "Here's your week.",
-        summary: { from: '2026-08-24', to: '2026-08-30', mode: 'this-week' },
+        summary: { from: '2026-08-24', to: '2026-08-30', mode: 'this-week', focus: 'mixed', noteScope: 'period' },
         items: [],
         skipped: 0,
       })
@@ -1520,23 +1520,23 @@ describe('ai-schedule', () => {
     it('resolves this week against the week start the client sent', async () => {
       // 2026-08-24 is a Monday: a Sunday-start week begins the day before.
       const sunday = await summarized(summarize({ summaryMode: 'this-week' }), { ...base, weekStartsOn: 0 })
-      expect(sunday.summary).toEqual({ from: '2026-08-23', to: '2026-08-29', mode: 'this-week' })
+      expect(sunday.summary).toEqual({ from: '2026-08-23', to: '2026-08-29', mode: 'this-week', focus: 'mixed', noteScope: 'period' })
       const last = await summarized(summarize({ summaryMode: 'last-week' }))
-      expect(last.summary).toEqual({ from: '2026-08-17', to: '2026-08-23', mode: 'last-week' })
+      expect(last.summary).toEqual({ from: '2026-08-17', to: '2026-08-23', mode: 'last-week', focus: 'mixed', noteScope: 'period' })
     })
 
     it('resolves calendar months at their real edges', async () => {
       const thisMonth = await summarized(summarize({ summaryMode: 'this-month' }))
-      expect(thisMonth.summary).toEqual({ from: '2026-08-01', to: '2026-08-31', mode: 'this-month' })
+      expect(thisMonth.summary).toEqual({ from: '2026-08-01', to: '2026-08-31', mode: 'this-month', focus: 'mixed', noteScope: 'period' })
       const lastMonth = await summarized(summarize({ summaryMode: 'last-month' }))
-      expect(lastMonth.summary).toEqual({ from: '2026-07-01', to: '2026-07-31', mode: 'last-month' })
+      expect(lastMonth.summary).toEqual({ from: '2026-07-01', to: '2026-07-31', mode: 'last-month', focus: 'mixed', noteScope: 'period' })
     })
 
     it('accepts a custom range of real days, and drops any items with it', async () => {
       const body = await summarized(
         summarize({ summaryMode: 'custom', summaryFrom: '2026-08-10', summaryTo: '2026-08-16', items: [validCreate] }),
       )
-      expect(body.summary).toEqual({ from: '2026-08-10', to: '2026-08-16', mode: 'custom' })
+      expect(body.summary).toEqual({ from: '2026-08-10', to: '2026-08-16', mode: 'custom', focus: 'mixed', noteScope: 'period' })
       expect(body.items).toEqual([])
     })
 
@@ -1556,7 +1556,18 @@ describe('ai-schedule', () => {
 
     it('resolves the rolling last-7-days default to today and the six days before it', async () => {
       const body = await summarized(summarize({ summaryMode: 'last-7-days' }))
-      expect(body.summary).toEqual({ from: '2026-08-18', to: '2026-08-24', mode: 'last-7-days' })
+      expect(body.summary).toEqual({ from: '2026-08-18', to: '2026-08-24', mode: 'last-7-days', focus: 'mixed', noteScope: 'period' })
+    })
+
+    it('carries a valid focus and note scope through, and defaults anything else', async () => {
+      const journal = await summarized(
+        summarize({ summaryMode: 'this-month', summaryFocus: 'journal', noteScope: 'recent' }),
+      )
+      expect(journal.summary).toMatchObject({ focus: 'journal', noteScope: 'recent' })
+      const bogus = await summarized(
+        summarize({ summaryMode: 'today', summaryFocus: 'vibes', noteScope: 'everything' }),
+      )
+      expect(bogus.summary).toMatchObject({ focus: 'mixed', noteScope: 'period' })
     })
 
     it('tells the model to name the period and state no figures', async () => {
@@ -1614,7 +1625,8 @@ describe('ai-schedule', () => {
       expect(sent.prompt).toContain('computed report figures (exact')
       expect(sent.prompt).toContain('50% complete')
       expect(sent.systemInstruction).toMatch(/advice half of a report/)
-      expect(sent.systemInstruction).toMatch(/never invent a figure/)
+      expect(sent.systemInstruction).toMatch(/Never invent\./)
+      expect(sent.systemInstruction).toMatch(/More of:/)
     })
 
     it('a report with advice but no usable suggestions still stands', async () => {

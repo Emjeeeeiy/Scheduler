@@ -254,6 +254,61 @@ function SummaryPanel({ summary }) {
     rows.push({ label: 'Still open from the past', value: `${overdueCount} ${tasksWord(overdueCount)}` })
   }
 
+  // The prompt decides the panel's shape: a journal report leads with the
+  // journal and keeps tasks to a compact line or two; an events report leads
+  // with events; anything else is the full standard panel.
+  const focus = summary.focus
+  const visibleRows =
+    focus === 'journal'
+      ? rows.filter((r) => ['Planned', 'Completed', 'Completion', 'Still open'].includes(r.label))
+      : rows
+
+  const eventsSection =
+    events.count > 0 ? (
+      <div className="ai-chat__summary-events">
+        <p className="ai-chat__summary-subhead">Events ({events.count})</p>
+        {events.list.map((event, i) => (
+          // eslint-disable-next-line react/no-array-index-key
+          <p key={i} className="ai-chat__summary-row">
+            <span className="ai-chat__summary-label">{event.title}</span>
+            <span className="ai-chat__summary-value">
+              {event.startDate ? formatDayLabel(event.startDate) : ''}
+              {event.startMin != null ? ` · ${summaryClockTime(event.startMin)}` : ' · All day'}
+            </span>
+          </p>
+        ))}
+        {events.count > events.list.length && (
+          <p className="ai-chat__summary-more">…and {events.count - events.list.length} more</p>
+        )}
+      </div>
+    ) : null
+
+  const journalSection =
+    summary.journal?.count > 0 ? (
+      <div className="ai-chat__summary-events">
+        <p className="ai-chat__summary-subhead">Journal ({summary.journal.count})</p>
+        {summary.journal.list.map((note, i) => (
+          // eslint-disable-next-line react/no-array-index-key
+          <p key={i} className="ai-chat__summary-row">
+            <span className="ai-chat__summary-label">{note.title}</span>
+            <span className="ai-chat__summary-value">{formatDayLabel(note.dayKey)}</span>
+          </p>
+        ))}
+        {focus === 'journal' &&
+          summary.journal.list.map((note, i) =>
+            note.excerpt ? (
+              // eslint-disable-next-line react/no-array-index-key
+              <p key={`ex-${i}`} className="ai-chat__summary-more">
+                {note.excerpt}
+              </p>
+            ) : null,
+          )}
+        {summary.journal.count > summary.journal.list.length && (
+          <p className="ai-chat__summary-more">…and {summary.journal.count - summary.journal.list.length} more</p>
+        )}
+      </div>
+    ) : null
+
   return (
     <div className="ai-chat__summary" aria-label={`Summary: ${heading}`}>
       <p className="ai-chat__summary-head">{heading}</p>
@@ -261,13 +316,15 @@ function SummaryPanel({ summary }) {
         <p className="ai-chat__summary-empty">Nothing scheduled in this period.</p>
       ) : (
         <>
-          {rows.map((row) => (
+          {focus === 'journal' && journalSection}
+          {focus === 'events' && eventsSection}
+          {visibleRows.map((row) => (
             <p key={row.label} className="ai-chat__summary-row">
               <span className="ai-chat__summary-label">{row.label}</span>
               <span className="ai-chat__summary-value">{row.value}</span>
             </p>
           ))}
-          {byTag.length > 0 && (
+          {focus !== 'journal' && byTag.length > 0 && (
             <div className="ai-chat__summary-tags">
               {byTag.map((row) => (
                 <p key={row.id} className="ai-chat__summary-row">
@@ -284,38 +341,12 @@ function SummaryPanel({ summary }) {
               ))}
             </div>
           )}
-          {events.count > 0 && (
-            <div className="ai-chat__summary-events">
-              <p className="ai-chat__summary-subhead">Events ({events.count})</p>
-              {events.list.map((event, i) => (
-                // eslint-disable-next-line react/no-array-index-key
-                <p key={i} className="ai-chat__summary-row">
-                  <span className="ai-chat__summary-label">{event.title}</span>
-                  <span className="ai-chat__summary-value">
-                    {event.startDate ? formatDayLabel(event.startDate) : ''}
-                    {event.startMin != null ? ` · ${summaryClockTime(event.startMin)}` : ' · All day'}
-                  </span>
-                </p>
-              ))}
-              {events.count > events.list.length && (
-                <p className="ai-chat__summary-more">…and {events.count - events.list.length} more</p>
-              )}
-            </div>
-          )}
-          {summary.journal?.count > 0 && (
-            <div className="ai-chat__summary-events">
-              <p className="ai-chat__summary-subhead">Journal ({summary.journal.count})</p>
-              {summary.journal.list.map((note, i) => (
-                // eslint-disable-next-line react/no-array-index-key
-                <p key={i} className="ai-chat__summary-row">
-                  <span className="ai-chat__summary-label">{note.title}</span>
-                  <span className="ai-chat__summary-value">{formatDayLabel(note.dayKey)}</span>
-                </p>
-              ))}
-              {summary.journal.count > summary.journal.list.length && (
-                <p className="ai-chat__summary-more">…and {summary.journal.count - summary.journal.list.length} more</p>
-              )}
-            </div>
+          {focus === 'journal' ? eventsSection : focus === 'events' ? journalSection : null}
+          {focus !== 'journal' && focus !== 'events' && (
+            <>
+              {eventsSection}
+              {journalSection}
+            </>
           )}
         </>
       )}
@@ -572,19 +603,36 @@ export function AiChatModal({ onClose, expandFrom = null }) {
   /** One note's cached outline, or null when its body is not on this device
       (or not readable as a document) — the metadata excerpt still offers
       the note in both builders below. */
-  async function readCachedOutline(note) {
+  async function readCachedOutline(note, { chars = NOTE_OUTLINE_CHARS, cacheOnly = true } = {}) {
     const uid = user?.uid
     if (!uid) return null
     try {
-      const snap = await getDoc(bodyRef(db, uid, note.id), { source: 'cache' })
+      const snap = cacheOnly
+        ? await getDoc(bodyRef(db, uid, note.id), { source: 'cache' })
+        : await getDoc(bodyRef(db, uid, note.id))
       if (!snap.exists()) return null
       const body = normalizeNoteBody(snap.data())
       if (!body.valid) return null
-      const outline = noteOutline(JSON.parse(body.json), NOTE_OUTLINE_CHARS)
+      const outline = noteOutline(JSON.parse(body.json), chars)
       return outline ? { id: note.id, text: outline } : null
     } catch {
       return null
     }
+  }
+
+  /** Notes with undated ones mapped onto their last-edited day, so a period
+      report sees writing touched then — most journal notes carry no day at
+      all, and a day-key-only filter made them invisible to reports. Only
+      the mapped copy is used for summary/outline selection; the metadata
+      offered to the model keeps the note's real (possibly null) day. */
+  function mappedJournalNotes() {
+    const dayKeyOf = (timestamp) => {
+      if (!Number.isFinite(timestamp)) return null
+      const d = new Date(timestamp)
+      const pad = (n) => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    }
+    return journalNotes.map((n) => (n.dayKey ? n : { ...n, dayKey: dayKeyOf(n.updatedAt) }))
   }
 
   async function buildNoteOutlines() {
@@ -599,17 +647,26 @@ export function AiChatModal({ onClose, expandFrom = null }) {
     return outlines
   }
 
-  /** Outlines of the notes belonging to a report period, in day order —
-      the journal half of the advice pass. Same cache-only rule, wider cap
-      (the server's noteOutlines ceiling). */
-  async function buildPeriodOutlines(panel) {
-    const inPeriod = journalNotes
-      .filter((n) => n.dayKey && n.dayKey >= panel.from && n.dayKey <= panel.to)
-      .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
-      .slice(0, 10)
+  /** Outlines for a report's advice pass, selected the way the prompt asked:
+      notes touched within the period (undated mapped to their edited day),
+      only day-bound notes, or simply the most recent writing. Reports may
+      read bodies from the network — the user just asked for their journal
+      to be read — where ordinary chat turns stay cache-only. */
+  async function buildPeriodOutlines(panel, noteScope = 'period') {
+    const mapped = mappedJournalNotes()
+    let selected
+    if (noteScope === 'recent') {
+      selected = [...journalNotes].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    } else if (noteScope === 'day') {
+      selected = journalNotes.filter((n) => n.dayKey && n.dayKey >= panel.from && n.dayKey <= panel.to)
+    } else {
+      selected = mapped
+        .filter((n) => n.dayKey && n.dayKey >= panel.from && n.dayKey <= panel.to)
+        .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
+    }
     const outlines = []
-    for (const note of inPeriod) {
-      const outline = await readCachedOutline(note)
+    for (const note of selected.slice(0, 10)) {
+      const outline = await readCachedOutline(note, { chars: 3000, cacheOnly: false })
       if (outline) outlines.push(outline)
     }
     return outlines
@@ -865,7 +922,7 @@ export function AiChatModal({ onClose, expandFrom = null }) {
       Add-able items. A failure leaves the panel standing and offers Try
       again for the advice alone (`retryReport` on the failed line), never
       re-running pass one. */
-  async function askReportAdvice(panel, conversation) {
+  async function askReportAdvice(panel, conversation, noteScope = 'period') {
     setBusy(true)
     try {
       const result = await aiScheduleAi({
@@ -881,12 +938,12 @@ export function AiChatModal({ onClose, expandFrom = null }) {
         eventHistory: buildEventHistory(),
         existingEvents: buildExistingEvents(),
         existingNotes: buildExistingNotes(),
-        noteOutlines: await buildPeriodOutlines(panel),
+        noteOutlines: await buildPeriodOutlines(panel, noteScope),
         reportDigest: summaryDigest(panel),
       })
 
       if (result?.status !== 'report' || typeof result.reply !== 'string' || !result.reply.trim()) {
-        say('assistant', FAILED_MESSAGE, { failed: true, retryReport: { panel, conversation } })
+        say('assistant', FAILED_MESSAGE, { failed: true, retryReport: { panel, conversation, noteScope } })
         return
       }
 
@@ -974,22 +1031,26 @@ export function AiChatModal({ onClose, expandFrom = null }) {
           tasksOn,
           eventsOn,
           tags,
-          notes: journalNotes,
+          notes: mappedJournalNotes(),
           today: now.key,
         })
         const intro = text || 'Here is your summary.'
         say('assistant', intro, {
-          summary: { ...panel, mode: result.summary.mode },
+          summary: { ...panel, mode: result.summary.mode, focus: result.summary.focus ?? 'mixed' },
           context: [intro, panel.takeaway].join('\n'),
         })
         // Pass two, automatic: the panel above already stands on exact
         // figures, so the advice call runs behind it while the typing dots
         // show. Its conversation carries the panel as the assistant's words
         // (intro + takeaway), exactly as a follow-up turn would see it.
-        await askReportAdvice(panel, [
-          ...conversation,
-          { role: 'assistant', content: intro, context: [intro, panel.takeaway].join('\n') },
-        ])
+        await askReportAdvice(
+          panel,
+          [
+            ...conversation,
+            { role: 'assistant', content: intro, context: [intro, panel.takeaway].join('\n') },
+          ],
+          result.summary.noteScope ?? 'period',
+        )
         return
       }
 
@@ -1054,7 +1115,11 @@ export function AiChatModal({ onClose, expandFrom = null }) {
     patchMessage(index, { retried: true })
     // A failed advice pass retries only itself — the panel above it stands.
     if (target.retryReport) {
-      await askReportAdvice(target.retryReport.panel, target.retryReport.conversation)
+      await askReportAdvice(
+        target.retryReport.panel,
+        target.retryReport.conversation,
+        target.retryReport.noteScope,
+      )
       return
     }
     await ask(messages.slice(0, index))

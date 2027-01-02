@@ -1098,6 +1098,64 @@ describe('the chat layout', () => {
     expect(aiScheduleAi).toHaveBeenCalledTimes(3)
     expect(aiScheduleAi.mock.calls[2][0].reportDigest).toMatch(/Tasks: 1 planned/)
   })
+
+  it('a journal report leads with the journal — undated notes touched today included — and stats stay compact', async () => {
+    const day = todayKey()
+    // Regression: an undated note edited today used to be invisible to
+    // period reports (its dayKey is null), so a "journal report" contained
+    // no journal at all.
+    mockJournalNotes = [
+      { id: 'n-undated', title: 'Morning pages', dayKey: null, excerpt: 'Quiet mind', updatedAt: Date.now() },
+    ]
+    mockDayItems = [
+      { id: 'a', title: 'Write report', date: day, startMin: 540, durationMin: 60, done: true, tagId: 'health' },
+    ]
+    mockGetDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({
+        json: JSON.stringify({
+          type: 'doc',
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'Grateful for the quiet morning. Planning a reset of my desk.' }] },
+          ],
+        }),
+        schemaVersion: 1,
+      }),
+    })
+    aiScheduleAi
+      .mockResolvedValueOnce({
+        status: 'summarize',
+        reply: 'Here is your journal report.',
+        summary: { from: day, to: day, mode: 'today', focus: 'journal', noteScope: 'period' },
+        items: [],
+        skipped: 0,
+      })
+      .mockResolvedValueOnce({
+        status: 'report',
+        reply: 'You kept returning to quiet mornings.\nMore of:\n- One page before the phone',
+        items: [],
+        skipped: 0,
+      })
+    render(<AiChatModal onClose={vi.fn()} />)
+    type('make me a report for my journal')
+    await act(async () => {
+      send()
+    })
+
+    // Journal first, excerpt shown, task stats compact (no tag rows).
+    expect(await screen.findByText('Journal (1)')).toBeTruthy()
+    expect(screen.getByText('Morning pages')).toBeTruthy()
+    expect(screen.getByText(/Quiet mind/)).toBeTruthy()
+    expect(screen.queryByText('Health')).toBeNull()
+
+    // The advice pass read the undated note's outline, mapped onto today.
+    const advicePayload = aiScheduleAi.mock.calls[1][0]
+    expect(advicePayload.noteOutlines).toEqual([
+      { id: 'n-undated', text: 'Grateful for the quiet morning. Planning a reset of my desk.' },
+    ])
+    expect(advicePayload.reportDigest).toMatch(/Completed tasks: “Write report”/)
+    expect(await screen.findByText(/You kept returning to quiet mornings/)).toBeTruthy()
+  })
 })
 
 /* What the reply says it did. The one-line "Done — created 2." gave no day, time

@@ -29,7 +29,7 @@ export const CAPS = {
   existingEvents: 40,
   existingNotes: 40,
   noteOutlines: 10,
-  noteOutlineChars: 1500,
+  noteOutlineChars: 3000,
   // The advice pass's computed-figures digest (client-rendered from the
   // exact local summary — see summaryDigest in shared stats).
   reportDigest: 6000,

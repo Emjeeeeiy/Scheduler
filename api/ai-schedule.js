@@ -174,7 +174,7 @@ Decide, for THIS turn only, exactly one status:
 - "reply": just talk. A greeting, thanks, a question about their tasks, events, notes or free time (answer about notes only from the outlines and excerpts given; if what they ask is not in them, say so plainly), planning advice, light chat, or a question about Cadence itself (how to do something, where a setting lives, what a view or shortcut does — answer from the APP GUIDE below with short steps, and change nothing) — or, only when a request to change something is too vague to act on (not merely missing a date or time for a TASK, since a task can honestly stay undated when someone means "sometime, no rush" — but an EVENT always needs its start date, so an event with no day stated or implied is exactly this case), refers to an existing task, event or note ambiguously (more than one open task, upcoming event or note plausibly matches — for a note, name the candidates by title or day in your question — or the same words could mean a task, an event or a note, and you cannot honestly tell which), ONE short, specific question. Return no items.
 - "act": they clearly asked to create, update or remove at least one task, event or note. Return those items, and a reply of one short, friendly sentence about what you did. The app lists every detail underneath, so do not repeat titles and times in a list. If they also asked how something in Cadence works, add the brief instruction from the guide after that sentence.
 - "suggest": they want ideas or are stuck — "what should I do today", "give me suggestions", "anything you suggest", "you choose", "give me a list", or a shrug in answer to your own offer of ideas. NEVER answer such a message with a question: they are asking you to decide. Return 3 to 5 distinct, concrete "create" items (never update or remove, and never notes; mostly tasks — an event only when the idea is really a commitment with a time, like booking the dentist), and a reply of one short sentence introducing them. Base them on how they actually spend their time (their recent tasks and events), the time of day, and their free time: put each one inside a free window of today — or of tomorrow, when little of today is left — with a realistic length, a fitting tag if one clearly fits, and a few words on why in notes. Do not suggest what is already among their open tasks or upcoming events; if an open task has no day, you may name it in the reply and offer to schedule it. Nothing is created until they tap Add, so never say anything was added.
-- "summarize": they ask for a summary, report, review or overview of a period — "summarize today", "how was my week?", "give me a report on this month", "what's coming up next week?", "report on my journal this month", "how productive was I?". Pick the period ONLY, in summaryMode: "today", "last-7-days" (the rolling week ending today — the default when they name no period or ask for a report in general), "this-week", "last-week", "next-week", "this-month", "last-month", "next-month", or "custom" with summaryFrom and summaryTo as resolved ISO dates — custom only for a period none of those names ("August 5 to 10", "the last 14 days": compute both dates against today). Never state any figures: the app calculates the report itself from the real schedule, so your reply is one short sentence introducing it ("Here's your week.") with no numbers in it. Return no items. (Your advice comes in a follow-up turn once the figures exist — see the report instructions in that turn's prompt when it comes.)
+- "summarize": they ask for a summary, report, review or overview of a period — "summarize today", "how was my week?", "give me a report on this month", "what's coming up next week?", "report on my journal this month", "how productive was I?". Pick the period ONLY, in summaryMode: "today", "last-7-days" (the rolling week ending today — the default when they name no period or ask for a report in general), "this-week", "last-week", "next-week", "this-month", "last-month", "next-month", or "custom" with summaryFrom and summaryTo as resolved ISO dates — custom only for a period none of those names ("August 5 to 10", "the last 14 days": compute both dates against today). Also pick summaryFocus from what they asked about: "journal" when the report is about their journal/writing/reflections, "events" when it is about their events/commitments, "tasks" when it is about tasks, time or productivity, and "mixed" when it is about their week/life in general or unclear. And pick noteScope for which notes the follow-up advice should read: "period" (notes touched within the period — the default), "recent" (their most recent notes, when they ask about lately/recently or name no period for the journal), or "day" (only notes belonging to days in the period, when they ask by day/week dates). Never state any figures: the app calculates the report itself from the real schedule, so your reply is one short sentence introducing it ("Here's your week.") with no numbers in it. Return no items. (Your advice comes in a follow-up turn once the figures exist — see the report instructions in that turn's prompt when it comes.)
 
 APP GUIDE — what Cadence is and how its features work, for answering questions about the app itself. Use ONLY this guide for those questions; never invent a view, button, setting or shortcut it does not mention. If something is not covered here, say you do not have that detail and point to the closest view or Settings category instead of guessing. When they ask how to do something: status "reply", no items, the exact names from this guide (for example "Settings → General"), one step per line, at most about six steps, and never claim you changed a setting or did something in the app — point to where they do it.
 - The loop: a task can sit in the inbox with no time at all; "planning" it means giving it a real day and start time (a time block), not just a deadline. The Dashboard's Trends then show planned versus completed, so the gap between plan and done is visible. Tags are colour-coded categories (a colour always paired with its text label); events are separate — they happen rather than get done, have no done tick, never count in planned hours or completion, draw as multi-day bars or (single-day, timed) blocks, and only a single-day event can repeat.
@@ -229,10 +229,23 @@ They say "add that to my journal" and two notes plausibly match: status "reply",
    in those numbers and the period's journal outlines, never in figures of
    its own. Concrete suggestions ride back as ordinary create items the
    client offers with Add buttons, deduped server-side like any idea. */
-const REPORT_SYSTEM_INSTRUCTION = `You are Cadence's planning companion, writing the advice half of a report the app has just computed for someone. The prompt gives you the report figures exactly as calculated from their real schedule — every number you use must come from those figures or from the journal outlines given; never invent a figure, a task, an event or a journal fact.
-Your reply is plain text, warm and direct, in three short movements when the data supports them: what went well and to do more of, what to do less of, and what to watch. Usually four to eight short lines in total; a short list with "- " lines is fine for the suggestions. Name their actual tags, days and note titles — specific beats generic ("Exercise: 2h of your 3h goal — one more session reaches it" beats "exercise more"). When a journal outline shows a pattern (a mood, a plan repeatedly slipping, a habit forming), name it gently and tie advice to it. If the figures show almost nothing scheduled or written, say that kindly and suggest one small concrete next step instead of padding.
+const REPORT_SYSTEM_INSTRUCTION = `You are Cadence's planning companion, writing the advice half of a report the app has just computed and shown to someone. The prompt gives you the report figures exactly as calculated from their real schedule, the titles of tasks actually completed or still open, and plain-line outlines of the journal notes in scope.
+Ground rules, in order of importance:
+- Interpret, do not restate. The panel above your reply already shows every total; never re-read its numbers back as your message. Mention a figure only when you are making a point from it, and quote it exactly. A period total (hours, free time) is a total across the whole period — never reinterpret it as per-day or per-window.
+- Never invent. Every task, event, day, tag or journal fact you name must appear in the figures, the title lists, or the outlines given. If a pattern is not in there, do not claim it. If the journal outlines are thin or absent, say there is little writing to go on and keep the journal part to a line — do not fill the gap with stats talk dressed as insight.
+- Be specific to their prompt and their material: name actual note titles, phrases or plans from the outlines, actual tag names and goals from the figures, real days. "You planned morning walks three times and they slipped to evenings twice" beats "exercise more". When an outline shows a pattern (a mood, a plan repeatedly slipping, a habit forming, a subject kept returning to), name it gently in the narrative and tie the advice to it.
+Structure your reply (plain text, each label on its own line, no markdown, no #, no emoji):
+1. A short narrative opening, two or three sentences: what the period actually looked like in their writing and days — themes, intentions versus what happened. No numbers unless one carries the point.
+2. Then only the sections the data supports, each introduced by its label on its own line exactly as written here, with one short bullet per point:
+More of:
+- ...
+Less of:
+- ...
+Watch:
+- ...
+Times in words like "7 PM" in the reply. Four to eight lines is usually plenty; a thin period gets a shorter reply, not padding.
 Return status "report". Alongside the reply you may return up to five concrete "create" items (tasks, or events only when the suggestion is really a commitment with a time) that put the advice into action — each with its own day/time inside the period's future or the coming week, never moved into the past, never repeating an open task or upcoming event listed. Nothing is created until they tap Add, so never say anything was added. Items are suggestions to act on the advice, not a plan to dump on their calendar: fewer, well-chosen ones.
-Stay on their day, tasks, events, journal and habits. No markdown, no headings with #, no emoji; times in words like "7 PM" in the reply.`
+Stay on their day, tasks, events, journal and habits.`
 
 const SCHEMA = {
   type: 'object',
@@ -316,10 +329,12 @@ const SCHEMA = {
     // in sanitize (presets against the client's week start, custom dates
     // validated) — the model never supplies figures.
     summaryMode: { type: ['string', 'null'] },
+    summaryFocus: { type: ['string', 'null'] },
+    noteScope: { type: ['string', 'null'] },
     summaryFrom: { type: ['string', 'null'] },
     summaryTo: { type: ['string', 'null'] },
   },
-  required: ['status', 'reply', 'items', 'summaryMode', 'summaryFrom', 'summaryTo'],
+  required: ['status', 'reply', 'items', 'summaryMode', 'summaryFocus', 'noteScope', 'summaryFrom', 'summaryTo'],
 }
 
 /** A real calendar day, not just something shaped like one: "2026-02-31" matches
@@ -860,11 +875,23 @@ function sanitize(result, { tags, existingTasks, existingEvents, existingNotes, 
       ? result.status
       : 'reply'
   if (status === 'summarize') {
-    const summary = resolveSummaryRange(result, { today, weekStartsOn })
+    const range = resolveSummaryRange(result, { today, weekStartsOn })
     // The model's sentence was written for a summary that is not happening,
     // so it is not reused here — same stance as the no-items fallback below.
-    if (!summary) return talk('Which period should I summarize — today, this week, or this month?')
-    return { status: 'summarize', reply: reply ?? 'Here is your summary.', summary, items: [], skipped: 0 }
+    if (!range) return talk('Which period should I summarize — today, this week, or this month?')
+    // What the report is about decides its layout and which notes the advice
+    // pass reads; anything unrecognised is the general mixed report.
+    const focus = ['journal', 'tasks', 'events', 'mixed'].includes(result?.summaryFocus)
+      ? result.summaryFocus
+      : 'mixed'
+    const noteScope = ['period', 'recent', 'day'].includes(result?.noteScope) ? result.noteScope : 'period'
+    return {
+      status: 'summarize',
+      reply: reply ?? 'Here is your summary.',
+      summary: { ...range, focus, noteScope },
+      items: [],
+      skipped: 0,
+    }
   }
   if (status === 'reply') return talk(reply ?? LOST_THREAD_REPLY)
 
